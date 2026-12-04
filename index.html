@@ -115,10 +115,10 @@ const SUPABASE_KEY = 'sb_publishable_JdJa4qMmvvrD96M3fDvbQA_WGQSvzfu';
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: 'implicit', persistSession: true, detectSessionInUrl: true } });
 
 /* ---------- categories & parsing ---------- */
-const CATEGORIES = ['Produce', 'Meat & Seafood', 'Dairy & Eggs', 'Bakery', 'Deli', 'Frozen', 'Pantry',
+const CATEGORIES = ['Produce', 'Meat & Seafood', 'Dairy & Eggs', 'Bakery', 'Deli', 'Frozen', 'Pasta, Sauce & Grains', 'Pantry',
   'Canned & Jarred', 'Spices & Baking', 'Snacks', 'Beverages', 'Household', 'Other'];
 const CAT_ICON = { 'Produce': '🥬', 'Meat & Seafood': '🥩', 'Dairy & Eggs': '🧀', 'Bakery': '🍞', 'Deli': '🥪', 'Frozen': '🧊',
-  'Pantry': '🍝', 'Canned & Jarred': '🥫', 'Spices & Baking': '🧂', 'Snacks': '🍿', 'Beverages': '🥤', 'Household': '🧻', 'Other': '📦' };
+  'Pasta, Sauce & Grains': '🍝', 'Pantry': '🫙', 'Canned & Jarred': '🥫', 'Spices & Baking': '🧂', 'Snacks': '🍿', 'Beverages': '🥤', 'Household': '🧻', 'Other': '📦' };
 
 // phrases checked first (whole phrase contained), then the last word, then any word
 const PHRASES = {
@@ -135,6 +135,9 @@ const PHRASES = {
   'lunch meat': 'Deli', 'sliced turkey': 'Deli', 'english muffin': 'Bakery', 'pita bread': 'Bakery', 'sparkling water': 'Beverages',
   'tortilla chip': 'Snacks', 'bell pepper': 'Produce', 'red pepper flake': 'Spices & Baking', 'black pepper': 'Spices & Baking',
   'green onion': 'Produce', 'sweet potato': 'Produce', 'lemon juice': 'Pantry', 'lime juice': 'Pantry', 'maple syrup': 'Pantry',
+  'pasta sauce': 'Pasta, Sauce & Grains', 'marinara': 'Pasta, Sauce & Grains', 'alfredo': 'Pasta, Sauce & Grains',
+  'pesto': 'Pasta, Sauce & Grains', 'vodka sauce': 'Pasta, Sauce & Grains', 'spaghetti sauce': 'Pasta, Sauce & Grains',
+  'rice vinegar': 'Pantry', 'rice cake': 'Snacks',
 };
 const WORDS = {
   'Produce': 'onion garlic shallot tomato potato carrot celery lettuce spinach kale arugula cabbage broccoli cauliflower zucchini squash cucumber pepper jalapeno avocado lemon lime orange apple banana berry strawberry blueberry raspberry grape mango pineapple peach pear cilantro parsley basil mint dill rosemary thyme ginger scallion mushroom corn pea asparagus eggplant radish beet leek fruit salad herb',
@@ -143,7 +146,8 @@ const WORDS = {
   'Bakery': 'bread bun roll bagel tortilla baguette croissant muffin naan pita',
   'Deli': 'salami prosciutto pepperoni hummus',
   'Frozen': 'frozen',
-  'Pantry': 'pasta spaghetti penne noodle rice quinoa oat oatmeal cereal flour oil vinegar sauce ketchup mustard mayo mayonnaise honey syrup salsa jam jelly lentil couscous breadcrumb cracker granola',
+  'Pasta, Sauce & Grains': 'pasta spaghetti penne noodle rice quinoa couscous orzo macaroni linguine fettuccine rigatoni ziti rotini farfalle lasagna ravioli tortellini gnocchi ramen udon marinara pesto alfredo bulgur farro barley',
+  'Pantry': 'oat oatmeal cereal flour oil vinegar sauce ketchup mustard mayo mayonnaise honey syrup salsa jam jelly lentil breadcrumb cracker granola',
   'Canned & Jarred': 'broth stock bean chickpea can canned olive pickle',
   'Spices & Baking': 'salt pepper cumin paprika oregano cinnamon nutmeg sugar vanilla yeast spice seasoning cornstarch cocoa',
   'Snacks': 'chip pretzel popcorn cookie candy chocolate nut almond peanut cashew bar',
