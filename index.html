@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2f6b4f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Groceries">
+<title>Groceries</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛒</text></svg>">
+<style>
+  :root {
+    --bg: #f6f4ef; --card: #ffffff; --ink: #1f2a24; --muted: #6b756f; --line: #e4e0d6;
+    --brand: #2f6b4f; --brand-ink: #ffffff; --danger: #b3412e; --radius: 14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #151a17; --card: #1f2622; --ink: #eef2ee; --muted: #9aa59f; --line: #2e3833; --brand: #5fae86; --brand-ink: #0c1410; }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  .wrap { max-width: 640px; margin: 0 auto; padding: 16px 14px calc(90px + env(safe-area-inset-bottom)); }
+  header.top { display: flex; align-items: center; justify-content: space-between; margin: 4px 2px 14px; }
+  header.top h1 { font-size: 26px; margin: 0; letter-spacing: -0.5px; }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; margin-bottom: 12px; }
+  .btn { border: 0; border-radius: 12px; padding: 11px 16px; background: var(--brand); color: var(--brand-ink); font-weight: 600; cursor: pointer; }
+  .btn.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+  .btn.danger { background: transparent; color: var(--danger); border: 1px solid var(--line); }
+  .btn.small { padding: 7px 12px; font-size: 14px; border-radius: 10px; }
+  .btn:disabled { opacity: .5; }
+  .iconbtn { border: 0; background: transparent; padding: 6px 8px; border-radius: 8px; cursor: pointer; color: var(--muted); font-size: 18px; line-height: 1; }
+  input[type=text], input[type=email], input[type=number], select, textarea {
+    width: 100%; padding: 11px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); outline: none; }
+  input:focus, select:focus, textarea:focus { border-color: var(--brand); }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row > .grow { flex: 1; min-width: 0; }
+  .stack > * + * { margin-top: 10px; }
+
+  /* tabs */
+  nav.tabs { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line);
+    display: flex; justify-content: center; padding-bottom: env(safe-area-inset-bottom); z-index: 10; }
+  nav.tabs button { flex: 1; max-width: 214px; border: 0; background: transparent; padding: 10px 0 12px; color: var(--muted); cursor: pointer; font-size: 12px; }
+  nav.tabs button .i { display: block; font-size: 22px; margin-bottom: 2px; }
+  nav.tabs button.on { color: var(--brand); font-weight: 600; }
+
+  /* add bar */
+  .addbar { display: flex; gap: 8px; margin-bottom: 12px; }
+  .addbar input { flex: 1; }
+
+  /* meal legend */
+  .legend { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 6px 5px 10px; border-radius: 999px; font-size: 14px;
+    border: 1px solid var(--line); background: var(--card); }
+  .chip .dot { width: 10px; height: 10px; border-radius: 50%; }
+  .chip button { border: 0; background: transparent; color: var(--muted); cursor: pointer; padding: 0 4px; font-size: 15px; }
+
+  /* list */
+  .cat { margin: 18px 4px 6px; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); }
+  .items { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+  .item { position: relative; display: flex; align-items: center; gap: 10px; padding: 11px 8px 11px 12px; border-top: 1px solid var(--line); cursor: pointer; }
+  .item:first-child { border-top: 0; }
+  .item .box { width: 22px; height: 22px; border-radius: 7px; border: 2px solid var(--muted); flex: none; display: grid; place-items: center; background: var(--card); }
+  .item.done .box { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
+  .item .txt { flex: 1; min-width: 0; }
+  .item .name { font-weight: 550; }
+  .item .qty { color: var(--muted); font-size: 14px; }
+  .item .from { font-size: 12px; color: var(--muted); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .item.done .name, .item.done .qty { text-decoration: line-through; color: var(--muted); }
+  .item.done { opacity: .65; }
+  .empty { text-align: center; padding: 40px 10px; color: var(--muted); }
+
+  /* recipes */
+  .recipe { display: flex; align-items: center; gap: 12px; padding: 12px; border-top: 1px solid var(--line); }
+  .recipe:first-child { border-top: 0; }
+  .swatch { width: 14px; height: 40px; border-radius: 6px; flex: none; }
+  .recipe .txt { flex: 1; min-width: 0; cursor: pointer; }
+  .colors { display: flex; flex-wrap: wrap; gap: 8px; }
+  .colors button { width: 30px; height: 30px; border-radius: 50%; border: 3px solid transparent; cursor: pointer; }
+  .colors button.on { border-color: var(--ink); }
+  .ing { display: grid; grid-template-columns: 64px 70px 1fr; gap: 6px; padding: 8px 0; border-top: 1px dashed var(--line); }
+  .ing:first-child { border-top: 0; }
+  .ing input, .ing select { padding: 8px 9px; font-size: 15px; }
+  .ing .full { grid-column: 1 / -1; display: flex; gap: 6px; }
+  .ing .full select { flex: 1; }
+
+  /* sheet */
+  .scrim { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 20; display: flex; align-items: flex-end; justify-content: center; }
+  .sheet { background: var(--bg); width: 100%; max-width: 640px; max-height: 88vh; overflow: auto; border-radius: 18px 18px 0 0;
+    padding: 16px 14px calc(18px + env(safe-area-inset-bottom)); }
+  .sheet h2 { margin: 2px 0 12px; font-size: 20px; }
+  .pick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .pick button { text-align: left; padding: 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); cursor: pointer; }
+  .toast { position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+    background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 12px; font-size: 14px; z-index: 30; max-width: 90vw; }
+  .center { min-height: 80vh; display: grid; place-items: center; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div id="app" class="wrap"><div class="center muted">Loading…</div></div>
+<nav class="tabs hidden" id="tabs">
+  <button data-tab="list" class="on"><span class="i">🛒</span>List</button>
+  <button data-tab="recipes"><span class="i">📖</span>Recipes</button>
+  <button data-tab="home"><span class="i">🏠</span>Household</button>
+</nav>
+
+<script type="module">
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+
+const SUPABASE_URL = 'https://bkhhcsmbpnlgsnbzblov.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_JdJa4qMmvvrD96M3fDvbQA_WGQSvzfu';
+const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: 'implicit', persistSession: true, detectSessionInUrl: true } });
+
+/* ---------- categories & parsing ---------- */
+const CATEGORIES = ['Produce', 'Meat & Seafood', 'Dairy & Eggs', 'Bakery', 'Deli', 'Frozen', 'Pantry',
+  'Canned & Jarred', 'Spices & Baking', 'Snacks', 'Beverages', 'Household', 'Other'];
+const CAT_ICON = { 'Produce': '🥬', 'Meat & Seafood': '🥩', 'Dairy & Eggs': '🧀', 'Bakery': '🍞', 'Deli': '🥪', 'Frozen': '🧊',
+  'Pantry': '🍝', 'Canned & Jarred': '🥫', 'Spices & Baking': '🧂', 'Snacks': '🍿', 'Beverages': '🥤', 'Household': '🧻', 'Other': '📦' };
+
+// phrases checked first (whole phrase contained), then the last word, then any word
+const PHRASES = {
+  'peanut butter': 'Pantry', 'almond butter': 'Pantry', 'coconut milk': 'Canned & Jarred', 'chicken broth': 'Canned & Jarred',
+  'beef broth': 'Canned & Jarred', 'vegetable broth': 'Canned & Jarred', 'chicken stock': 'Canned & Jarred', 'tomato paste': 'Canned & Jarred',
+  'tomato sauce': 'Canned & Jarred', 'diced tomato': 'Canned & Jarred', 'crushed tomato': 'Canned & Jarred', 'black bean': 'Canned & Jarred',
+  'kidney bean': 'Canned & Jarred', 'pinto bean': 'Canned & Jarred', 'refried bean': 'Canned & Jarred', 'green bean': 'Produce',
+  'garlic powder': 'Spices & Baking', 'onion powder': 'Spices & Baking', 'chili powder': 'Spices & Baking', 'baking soda': 'Spices & Baking',
+  'baking powder': 'Spices & Baking', 'brown sugar': 'Spices & Baking', 'powdered sugar': 'Spices & Baking', 'chocolate chip': 'Spices & Baking',
+  'olive oil': 'Pantry', 'vegetable oil': 'Pantry', 'soy sauce': 'Pantry', 'hot sauce': 'Pantry', 'bbq sauce': 'Pantry', 'ice cream': 'Frozen',
+  'sour cream': 'Dairy & Eggs', 'cream cheese': 'Dairy & Eggs', 'heavy cream': 'Dairy & Eggs', 'half and half': 'Dairy & Eggs',
+  'paper towel': 'Household', 'toilet paper': 'Household', 'trash bag': 'Household', 'dish soap': 'Household', 'frozen pea': 'Frozen',
+  'frozen corn': 'Frozen', 'frozen pizza': 'Frozen', 'ground beef': 'Meat & Seafood', 'ground turkey': 'Meat & Seafood', 'deli meat': 'Deli',
+  'lunch meat': 'Deli', 'sliced turkey': 'Deli', 'english muffin': 'Bakery', 'pita bread': 'Bakery', 'sparkling water': 'Beverages',
+  'tortilla chip': 'Snacks', 'bell pepper': 'Produce', 'red pepper flake': 'Spices & Baking', 'black pepper': 'Spices & Baking',
+  'green onion': 'Produce', 'sweet potato': 'Produce', 'lemon juice': 'Pantry', 'lime juice': 'Pantry', 'maple syrup': 'Pantry',
+};
+const WORDS = {
+  'Produce': 'onion garlic shallot tomato potato carrot celery lettuce spinach kale arugula cabbage broccoli cauliflower zucchini squash cucumber pepper jalapeno avocado lemon lime orange apple banana berry strawberry blueberry raspberry grape mango pineapple peach pear cilantro parsley basil mint dill rosemary thyme ginger scallion mushroom corn pea asparagus eggplant radish beet leek fruit salad herb',
+  'Meat & Seafood': 'chicken beef steak pork bacon sausage turkey lamb ham shrimp salmon tuna fish cod tilapia scallop crab meatball chorizo brisket rib thigh breast drumstick wing',
+  'Dairy & Eggs': 'milk egg butter cheese cheddar mozzarella parmesan feta ricotta yogurt cream creamer',
+  'Bakery': 'bread bun roll bagel tortilla baguette croissant muffin naan pita',
+  'Deli': 'salami prosciutto pepperoni hummus',
+  'Frozen': 'frozen',
+  'Pantry': 'pasta spaghetti penne noodle rice quinoa oat oatmeal cereal flour oil vinegar sauce ketchup mustard mayo mayonnaise honey syrup salsa jam jelly lentil couscous breadcrumb cracker granola',
+  'Canned & Jarred': 'broth stock bean chickpea can canned olive pickle',
+  'Spices & Baking': 'salt pepper cumin paprika oregano cinnamon nutmeg sugar vanilla yeast spice seasoning cornstarch cocoa',
+  'Snacks': 'chip pretzel popcorn cookie candy chocolate nut almond peanut cashew bar',
+  'Beverages': 'water juice soda coffee tea beer wine seltzer kombucha',
+  'Household': 'soap detergent sponge foil wrap towel tissue napkin bag battery shampoo toothpaste',
+};
+const WORD_CAT = {};
+for (const [cat, list] of Object.entries(WORDS)) for (const w of list.split(' ')) WORD_CAT[w] = cat;
+
+function singular(w) {
+  if (w.length <= 3) return w;
+  if (/(ss|us|is)$/.test(w)) return w;
+  if (w.endsWith('ies')) return w.slice(0, -3) + 'y';
+  if (w.endsWith('oes')) return w.slice(0, -2);
+  if (/(ches|shes|sses|xes)$/.test(w)) return w.slice(0, -2);
+  if (w.endsWith('s')) return w.slice(0, -1);
+  return w;
+}
+function nameKey(name) {
+  return name.toLowerCase().replace(/[^a-z0-9 &'-]/g, ' ').split(/\s+/).filter(Boolean).map(singular).join(' ');
+}
+function guessCategory(name) {
+  const key = nameKey(name);
+  if (state.fixes.has(key)) return state.fixes.get(key);
+  for (const [p, cat] of Object.entries(PHRASES)) if ((' ' + key + ' ').includes(' ' + p)) return cat;
+  const words = key.split(' ');
+  const last = words[words.length - 1];
+  if (WORD_CAT[last]) return WORD_CAT[last];
+  for (const w of words) if (WORD_CAT[w]) return WORD_CAT[w];
+  return 'Other';
+}
+
+const UNIT_ALIASES = {
+  tsp: ['tsp', 'teaspoon', 'teaspoons', 't'], tbsp: ['tbsp', 'tbs', 'tablespoon', 'tablespoons', 'T'],
+  cup: ['cup', 'cups', 'c'], oz: ['oz', 'ounce', 'ounces'], 'fl oz': ['floz'], lb: ['lb', 'lbs', 'pound', 'pounds'],
+  g: ['g', 'gram', 'grams'], kg: ['kg', 'kilo', 'kilos'], ml: ['ml'], l: ['l', 'liter', 'liters', 'litre'],
+  clove: ['clove', 'cloves'], can: ['can', 'cans'], jar: ['jar', 'jars'], bunch: ['bunch', 'bunches'], pkg: ['pkg', 'package', 'packages', 'pack', 'packs'],
+  bag: ['bag', 'bags'], box: ['box', 'boxes'], head: ['head', 'heads'], slice: ['slice', 'slices'], stick: ['stick', 'sticks'],
+  bottle: ['bottle', 'bottles'], dozen: ['dozen'], pinch: ['pinch'], sprig: ['sprig', 'sprigs'], qt: ['qt', 'quart', 'quarts'], pt: ['pt', 'pint', 'pints'],
+};
+const UNIT_LOOKUP = {};
+for (const [u, al] of Object.entries(UNIT_ALIASES)) for (const a of al) UNIT_LOOKUP[a] = u;
+function normUnit(u) {
+  if (!u) return null;
+  const t = u.trim().replace(/\.$/, '');
+  if (!t) return null;
+  return UNIT_LOOKUP[t] || UNIT_LOOKUP[t.toLowerCase()] || t.toLowerCase();
+}
+const FRAC = { '½': .5, '⅓': 1/3, '⅔': 2/3, '¼': .25, '¾': .75, '⅛': .125 };
+function parseAmount(s) {
+  s = s.trim();
+  for (const [f, v] of Object.entries(FRAC)) if (s.includes(f)) { const whole = parseFloat(s.replace(f, '')) || 0; return whole + v; }
+  let m = s.match(/^(\d+)\s+(\d+)\/(\d+)$/); if (m) return +m[1] + m[2] / m[3];
+  m = s.match(/^(\d+)\/(\d+)$/); if (m) return m[1] / m[2];
+  const n = parseFloat(s); return isNaN(n) ? null : n;
+}
+// "2 lb ground beef" -> {amount:2, unit:'lb', name:'ground beef'}
+function parseLine(line) {
+  let s = line.trim().replace(/^[-•*]\s*/, '');
+  if (!s) return null;
+  const m = s.match(/^((?:\d+\s+\d+\/\d+)|(?:\d+\/\d+)|(?:\d*\.?\d+\s*[½⅓⅔¼¾⅛]?)|[½⅓⅔¼¾⅛])\s*(.*)$/);
+  let amount = null, unit = null, rest = s;
+  if (m) { amount = parseAmount(m[1]); rest = m[2]; }
+  const um = rest.match(/^([A-Za-z]+\.?)\s+(.+)$/);
+  if (um && (UNIT_LOOKUP[um[1].replace(/\.$/, '')] || UNIT_LOOKUP[um[1].replace(/\.$/, '').toLowerCase()])) {
+    unit = normUnit(um[1]); rest = um[2];
+  }
+  rest = rest.replace(/^of\s+/i, '').trim();
+  if (!rest) return null;
+  return { amount, unit, name: rest.charAt(0).toUpperCase() + rest.slice(1) };
+}
+function fmtNum(n) {
+  const r = Math.round(n * 100) / 100;
+  const whole = Math.floor(r), frac = r - whole;
+  const map = [[.25, '¼'], [.5, '½'], [.75, '¾'], [1/3, '⅓'], [2/3, '⅔']];
+  for (const [v, ch] of map) if (Math.abs(frac - v) < 0.02) return (whole ? whole : '') + ch;
+  return String(r);
+}
+function fmtQty(amount, unit) {
+  if (amount == null) return unit || '';
+  const PLURAL = { cup: 'cups', clove: 'cloves', can: 'cans', jar: 'jars', bunch: 'bunches', bag: 'bags', box: 'boxes', head: 'heads',
+    slice: 'slices', stick: 'sticks', bottle: 'bottles', sprig: 'sprigs', pinch: 'pinches' };
+  const u = amount > 1 && PLURAL[unit] ? PLURAL[unit] : unit;
+  return u ? `${fmtNum(amount)} ${u}` : fmtNum(amount);
+}
+
+/* ---------- state ---------- */
+const COLORS = ['#e05a4f', '#3b82c4', '#e0a030', '#4caf6a', '#9b5fc0', '#e07aa8', '#2fa8a0', '#c4703b', '#6574d8', '#8a9a3a'];
+const state = {
+  session: null, householdId: null, household: null, tab: 'list',
+  recipes: [], recipeItems: [], list: [], fixes: new Map(), members: [], invites: [],
+};
+const $app = document.getElementById('app');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function hexA(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; }
+function toast(msg) {
+  const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t);
+  setTimeout(() => t.remove(), 2600);
+}
+function fail(error, what) { if (error) { console.error(error); toast(`Couldn't ${what}: ${error.message}`); return true; } return false; }
+const recipeById = id => state.recipes.find(r => r.id === id);
+
+/* ---------- auth ---------- */
+async function boot() {
+  const { data } = await sb.auth.getSession();
+  state.session = data.session;
+  sb.auth.onAuthStateChange((_e, session) => {
+    const was = state.session?.user?.id; state.session = session;
+    if ((session?.user?.id) !== was) start();
+  });
+  start();
+}
+async function start() {
+  if (!state.session) { renderSignIn(); return; }
+  const { data: hh, error } = await sb.rpc('grocery_accept_invites');
+  if (fail(error, 'load your household')) return;
+  state.householdId = hh;
+  if (!hh) { renderCreateHousehold(); return; }
+  await loadAll();
+  subscribe();
+  document.getElementById('tabs').classList.remove('hidden');
+  render();
+}
+function renderSignIn() {
+  document.getElementById('tabs').classList.add('hidden');
+  $app.innerHTML = `
+  <div class="center"><div style="width:100%;max-width:380px">
+    <h1 style="font-size:34px;margin:0 0 4px">🛒 Groceries</h1>
+    <p class="muted" style="margin:0 0 20px">Shared recipes and one shopping list for the household.</p>
+    <div class="card stack">
+      <input type="email" id="email" placeholder="you@email.com" autocomplete="email">
+      <button class="btn" id="send" style="width:100%">Email me a sign-in link</button>
+      <div id="codeBox" class="hidden stack">
+        <p class="small muted" style="margin:0">Check your email and tap the link. If the email has a 6-digit code, you can enter it here instead (handy when the app is on your home screen).</p>
+        <div class="row"><input type="text" id="code" class="grow" inputmode="numeric" placeholder="123456" maxlength="10"><button class="btn" id="verify">Verify</button></div>
+      </div>
+    </div>
+  </div></div>`;
+  const email = document.getElementById('email');
+  document.getElementById('send').onclick = async () => {
+    const e = email.value.trim().toLowerCase(); if (!e) return;
+    const btn = document.getElementById('send'); btn.disabled = true; btn.textContent = 'Sending…';
+    const { error } = await sb.auth.signInWithOtp({ email: e, options: { emailRedirectTo: location.origin + location.pathname } });
+    btn.disabled = false; btn.textContent = 'Send again';
+    if (fail(error, 'send the email')) return;
+    document.getElementById('codeBox').classList.remove('hidden'); toast('Email sent');
+  };
+  document.getElementById('verify').onclick = async () => {
+    const { error } = await sb.auth.verifyOtp({ email: email.value.trim().toLowerCase(), token: document.getElementById('code').value.trim(), type: 'email' });
+    fail(error, 'verify the code');
+  };
+}
+function renderCreateHousehold() {
+  document.getElementById('tabs').classList.add('hidden');
+  $app.innerHTML = `
+  <div class="center"><div style="width:100%;max-width:380px">
+    <h1 style="font-size:28px;margin:0 0 6px">Welcome!</h1>
+    <p class="muted" style="margin:0 0 18px">You're not in a household yet. Start one and invite people by email, or ask someone to invite <b>${esc(state.session.user.email)}</b> and then refresh.</p>
+    <div class="card stack">
+      <input type="text" id="hhname" placeholder="Household name" value="Home">
+      <button class="btn" id="create" style="width:100%">Start a household</button>
+      <button class="btn ghost" id="refresh" style="width:100%">I was invited, check again</button>
+      <button class="btn ghost" id="out" style="width:100%">Sign out</button>
+    </div>
+  </div></div>`;
+  document.getElementById('create').onclick = async () => {
+    const { error } = await sb.rpc('grocery_create_household', { hh_name: document.getElementById('hhname').value });
+    if (!fail(error, 'create the household')) start();
+  };
+  document.getElementById('refresh').onclick = start;
+  document.getElementById('out').onclick = () => sb.auth.signOut();
+}
+
+/* ---------- data ---------- */
+async function loadAll() {
+  const hh = state.householdId;
+  const [h, r, ri, li, fx, m, inv] = await Promise.all([
+    sb.from('grocery_households').select('*').eq('id', hh).single(),
+    sb.from('grocery_recipes').select('*').eq('household_id', hh).order('name'),
+    sb.from('grocery_recipe_items').select('*').eq('household_id', hh).order('position'),
+    sb.from('grocery_list_items').select('*').eq('household_id', hh).order('created_at'),
+    sb.from('grocery_category_fixes').select('*').eq('household_id', hh),
+    sb.from('grocery_members').select('*').eq('household_id', hh).order('joined_at'),
+    sb.from('grocery_invites').select('*').eq('household_id', hh).order('invited_at'),
+  ]);
+  for (const res of [h, r, ri, li, fx, m, inv]) if (fail(res.error, 'load data')) return;
+  state.household = h.data; state.recipes = r.data; state.recipeItems = ri.data; state.list = li.data;
+  state.fixes = new Map(fx.data.map(f => [f.name_key, f.category]));
+  state.members = m.data; state.invites = inv.data;
+}
+let channel, reloadTimer;
+function subscribe() {
+  if (channel) sb.removeChannel(channel);
+  const filter = `household_id=eq.${state.householdId}`;
+  const again = () => { clearTimeout(reloadTimer); reloadTimer = setTimeout(async () => { await loadAll(); if (!document.querySelector('.scrim')) render(); }, 250); };
+  channel = sb.channel('hh-' + state.householdId)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'grocery_list_items', filter }, again)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'grocery_recipes', filter }, again)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'grocery_recipe_items', filter }, again)
+    .subscribe();
+}
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState === 'visible' && state.householdId) { await loadAll(); if (!document.querySelector('.scrim')) render(); }
+});
+
+/* ---------- render ---------- */
+document.querySelectorAll('nav.tabs button').forEach(b => b.onclick = () => { state.tab = b.dataset.tab; render(); window.scrollTo(0, 0); });
+function render() {
+  document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === state.tab));
+  if (state.tab === 'list') renderList();
+  else if (state.tab === 'recipes') renderRecipes();
+  else renderHome();
+}
+
+// merge list contributions with the same name_key into one line
+function mergedLines() {
+  const byKey = new Map();
+  for (const it of state.list) {
+    let g = byKey.get(it.name_key);
+    if (!g) { g = { key: it.name_key, name: it.name, category: it.category, rows: [] }; byKey.set(it.name_key, g); }
+    g.rows.push(it);
+  }
+  for (const g of byKey.values()) {
+    g.checked = g.rows.every(r => r.checked);
+    const sums = new Map(); let bare = 0;
+    for (const r of g.rows) {
+      if (r.amount == null) { if (r.unit) sums.set(r.unit, sums.get(r.unit) ?? null); else bare++; continue; }
+      const u = r.unit || ''; sums.set(u, (sums.get(u) || 0) + Number(r.amount));
+    }
+    g.qty = [...sums.entries()].map(([u, a]) => fmtQty(a, u || null)).filter(Boolean).join(' + ');
+    const ids = []; for (const r of g.rows) if (r.recipe_id && !ids.includes(r.recipe_id)) ids.push(r.recipe_id);
+    g.recipes = ids.map(recipeById).filter(Boolean);
+    g.manual = g.rows.some(r => !r.recipe_id);
+  }
+  return [...byKey.values()];
+}
+function tintStyle(recipes) {
+  if (!recipes.length) return '';
+  if (recipes.length === 1) return `background:${hexA(recipes[0].color, .16)};box-shadow:inset 5px 0 0 ${recipes[0].color}`;
+  const step = 100 / recipes.length;
+  const stops = recipes.map((r, i) => `${hexA(r.color, .16)} ${i * step}% ${(i + 1) * step}%`).join(',');
+  const bar = recipes.map((r, i) => `${r.color} ${i * step}% ${(i + 1) * step}%`).join(',');
+  return `background:linear-gradient(90deg,${stops});border-image:none;--bar:linear-gradient(180deg,${bar})`;
+}
+function renderList() {
+  const lines = mergedLines();
+  const onList = []; for (const it of state.list) if (it.recipe_id && !onList.includes(it.recipe_id)) onList.push(it.recipe_id);
+  const meals = onList.map(recipeById).filter(Boolean);
+  const todo = lines.filter(l => !l.checked), done = lines.filter(l => l.checked);
+  const groups = CATEGORIES.map(c => [c, todo.filter(l => l.category === c).sort((a, b) => a.name.localeCompare(b.name))])
+    .concat([[null, todo.filter(l => !CATEGORIES.includes(l.category))]]).filter(([, ls]) => ls.length);
+  const lineHtml = l => {
+    const multi = l.recipes.length > 1;
+    const from = [...l.recipes.map(r => esc(r.name)), ...(l.manual ? ['added by hand'] : [])].join(' · ');
+    return `<div class="item ${l.checked ? 'done' : ''}" data-key="${esc(l.key)}" style="${tintStyle(l.recipes)}">
+      ${multi ? `<span style="position:absolute;left:0;top:0;bottom:0;width:5px;background:var(--bar)"></span>` : ''}
+      <span class="box">${l.checked ? '✓' : ''}</span>
+      <div class="txt"><div><span class="name">${esc(l.name)}</span>${l.qty ? ` <span class="qty">${esc(l.qty)}</span>` : ''}</div>
+        ${l.recipes.length ? `<div class="from">${from}</div>` : ''}</div>
+      <button class="iconbtn" data-more="${esc(l.key)}" aria-label="Options">⋯</button>
+    </div>`;
+  };
+  $app.innerHTML = `
+    <header class="top"><h1>Grocery list</h1>
+      <button class="btn small" id="addMeal">＋ Meal</button></header>
+    <form class="addbar" id="addForm"><input type="text" id="addInput" placeholder="Add an item, e.g. 2 lb chicken" autocomplete="off" enterkeyhint="done"><button class="btn">Add</button></form>
+    ${meals.length ? `<div class="legend">${meals.map(r => `<span class="chip" style="background:${hexA(r.color, .16)}"><span class="dot" style="background:${r.color}"></span>${esc(r.name)}<button data-unmeal="${r.id}" aria-label="Remove ${esc(r.name)}">✕</button></span>`).join('')}</div>` : ''}
+    ${!lines.length ? `<div class="empty"><div style="font-size:44px">🧺</div>Your list is empty.<br>Tap <b>＋ Meal</b> to add a recipe's ingredients, or type an item above.</div>` : ''}
+    ${groups.map(([c, ls]) => `<div class="cat">${CAT_ICON[c] || '📦'} ${esc(c || 'Other')}</div><div class="items">${ls.map(lineHtml).join('')}</div>`).join('')}
+    ${done.length ? `<div class="row" style="margin-top:22px"><div class="cat grow" style="margin:0 4px">✓ In the cart (${done.length})</div>
+       <button class="btn small ghost" id="clearDone">Clear</button></div>
+       <div class="items" style="margin-top:6px">${done.map(lineHtml).join('')}</div>` : ''}
+  `;
+  document.getElementById('addForm').onsubmit = async e => {
+    e.preventDefault(); const inp = document.getElementById('addInput'); const p = parseLine(inp.value); if (!p) return;
+    inp.value = '';
+    const { error } = await sb.from('grocery_list_items').insert({ household_id: state.householdId, name: p.name, name_key: nameKey(p.name),
+      amount: p.amount, unit: p.unit, category: guessCategory(p.name) });
+    if (!fail(error, 'add the item')) { await loadAll(); render(); document.getElementById('addInput').focus(); }
+  };
+  document.getElementById('addMeal').onclick = openMealPicker;
+  $app.querySelectorAll('.item').forEach(el => el.onclick = e => { if (e.target.closest('[data-more]')) return; toggleLine(el.dataset.key); });
+  $app.querySelectorAll('[data-more]').forEach(b => b.onclick = () => openLineMenu(b.dataset.more));
+  $app.querySelectorAll('[data-unmeal]').forEach(b => b.onclick = () => removeMeal(b.dataset.unmeal));
+  const cd = document.getElementById('clearDone'); if (cd) cd.onclick = clearDone;
+}
+async function toggleLine(key) {
+  const rows = state.list.filter(r => r.name_key === key); const to = !rows.every(r => r.checked);
+  rows.forEach(r => r.checked = to); renderList(); // optimistic
+  const { error } = await sb.from('grocery_list_items').update({ checked: to }).in('id', rows.map(r => r.id));
+  if (fail(error, 'update')) { await loadAll(); render(); }
+}
+async function removeLine(key) {
+  const ids = state.list.filter(r => r.name_key === key).map(r => r.id);
+  state.list = state.list.filter(r => r.name_key !== key); renderList();
+  const { error } = await sb.from('grocery_list_items').delete().in('id', ids);
+  if (fail(error, 'remove')) { await loadAll(); render(); }
+}
+async function removeMeal(recipeId) {
+  const r = recipeById(recipeId);
+  if (!confirm(`Remove all ${r ? r.name : 'this meal'} ingredients from the list?`)) return;
+  const { error } = await sb.from('grocery_list_items').delete().eq('household_id', state.householdId).eq('recipe_id', recipeId);
+  if (!fail(error, 'remove the meal')) { await loadAll(); render(); }
+}
+async function clearDone() {
+  const ids = state.list.filter(r => r.checked).map(r => r.id); if (!ids.length) return;
+  const { error } = await sb.from('grocery_list_items').delete().in('id', ids);
+  if (!fail(error, 'clear')) { await loadAll(); render(); }
+}
+async function addRecipeToList(recipeId) {
+  const items = state.recipeItems.filter(i => i.recipe_id === recipeId);
+  const r = recipeById(recipeId);
+  if (!items.length) { toast(`${r.name} has no ingredients yet`); return; }
+  const rows = items.map(i => ({ household_id: state.householdId, name: i.name, name_key: nameKey(i.name), amount: i.amount, unit: i.unit,
+    category: state.fixes.get(nameKey(i.name)) || i.category, recipe_id: recipeId }));
+  const { error } = await sb.from('grocery_list_items').insert(rows);
+  if (!fail(error, 'add the meal')) { toast(`Added ${items.length} items from ${r.name}`); await loadAll(); render(); }
+}
+
+/* ---------- sheets ---------- */
+function sheet(html) {
+  const s = document.createElement('div'); s.className = 'scrim'; s.innerHTML = `<div class="sheet">${html}</div>`;
+  s.onclick = e => { if (e.target === s) close(); };
+  function close() { s.remove(); render(); }
+  document.body.appendChild(s); return { el: s.firstChild, close };
+}
+function openMealPicker() {
+  if (!state.recipes.length) { state.tab = 'recipes'; render(); toast('Add a recipe first'); return; }
+  const { el, close } = sheet(`<h2>Add a meal to the list</h2><div class="pick">${state.recipes.map(r => {
+      const n = state.recipeItems.filter(i => i.recipe_id === r.id).length;
+      return `<button data-r="${r.id}" style="background:${hexA(r.color, .16)};border-left:6px solid ${r.color}"><b>${esc(r.name)}</b><div class="small muted">${n} ingredient${n === 1 ? '' : 's'}</div></button>`;
+    }).join('')}</div><button class="btn ghost" style="width:100%;margin-top:12px" data-close>Done</button>`);
+  el.querySelectorAll('[data-r]').forEach(b => b.onclick = async () => { b.disabled = true; await addRecipeToList(b.dataset.r); close(); });
+  el.querySelector('[data-close]').onclick = close;
+}
+function openLineMenu(key) {
+  const line = mergedLines().find(l => l.key === key); if (!line) return;
+  const { el, close } = sheet(`<h2>${esc(line.name)}</h2>
+    <p class="small muted" style="margin:-6px 0 12px">${esc(line.qty || 'No amount')}${line.recipes.length ? ' · for ' + line.recipes.map(r => esc(r.name)).join(', ') : ''}</p>
+    <label class="small muted">Category (the app remembers this for next time)</label>
+    <select id="cat" style="margin:6px 0 14px">${CATEGORIES.map(c => `<option ${c === line.category ? 'selected' : ''}>${c}</option>`).join('')}</select>
+    <div class="row"><button class="btn danger grow" id="rm">Remove from list</button><button class="btn grow" id="ok">Done</button></div>`);
+  el.querySelector('#ok').onclick = async () => {
+    const cat = el.querySelector('#cat').value;
+    if (cat !== line.category) await setCategory(line.key, cat);
+    close();
+  };
+  el.querySelector('#rm').onclick = async () => { el.closest('.scrim').remove(); await removeLine(key); };
+}
+async function setCategory(key, category) {
+  state.fixes.set(key, category);
+  const a = await sb.from('grocery_category_fixes').upsert({ household_id: state.householdId, name_key: key, category });
+  const b = await sb.from('grocery_list_items').update({ category }).eq('household_id', state.householdId).eq('name_key', key);
+  fail(a.error || b.error, 'save the category'); await loadAll();
+}
+
+/* ---------- recipes ---------- */
+function renderRecipes() {
+  $app.innerHTML = `
+    <header class="top"><h1>Recipes</h1><button class="btn small" id="newR">＋ New</button></header>
+    ${state.recipes.length ? `<div class="items">${state.recipes.map(r => {
+      const items = state.recipeItems.filter(i => i.recipe_id === r.id);
+      return `<div class="recipe"><span class="swatch" style="background:${r.color}"></span>
+        <div class="txt" data-edit="${r.id}"><b>${esc(r.name)}</b><div class="small muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${items.length ? esc(items.map(i => i.name).join(', ')) : 'No ingredients yet'}</div></div>
+        <button class="btn small ghost" data-add="${r.id}">＋ List</button></div>`;
+    }).join('')}</div>` : `<div class="empty"><div style="font-size:44px">📖</div>No recipes yet.<br>Tap <b>＋ New</b> to save your first meal.</div>`}
+  `;
+  document.getElementById('newR').onclick = () => openRecipeEditor(null);
+  $app.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => openRecipeEditor(b.dataset.edit));
+  $app.querySelectorAll('[data-add]').forEach(b => b.onclick = async () => { b.disabled = true; await addRecipeToList(b.dataset.add); });
+}
+function nextColor() {
+  const used = new Map(COLORS.map(c => [c, 0])); for (const r of state.recipes) if (used.has(r.color)) used.set(r.color, used.get(r.color) + 1);
+  return [...used.entries()].sort((a, b) => a[1] - b[1])[0][0];
+}
+function openRecipeEditor(id) {
+  const existing = id ? recipeById(id) : null;
+  const draft = {
+    name: existing?.name || '', color: existing?.color || nextColor(),
+    items: id ? state.recipeItems.filter(i => i.recipe_id === id).map(i => ({ ...i, amount: i.amount == null ? '' : fmtNum(Number(i.amount)), catTouched: true })) : [],
+  };
+  const { el, close } = sheet(`<h2>${existing ? 'Edit recipe' : 'New recipe'}</h2>
+    <div class="stack">
+      <input type="text" id="rname" placeholder="Recipe name, e.g. Chicken tacos" value="${esc(draft.name)}">
+      <div class="colors" id="colors"></div>
+      <div class="card" style="padding:10px 12px"><div id="ings"></div>
+        <button class="btn small ghost" id="addIng" style="margin-top:8px">＋ Ingredient</button></div>
+      <details><summary class="small muted" style="cursor:pointer">Paste a list of ingredients</summary>
+        <textarea id="paste" rows="5" style="margin-top:8px" placeholder="One per line, e.g.&#10;2 lb chicken thighs&#10;1 onion&#10;3 cloves garlic&#10;8 tortillas"></textarea>
+        <button class="btn small" id="doPaste" style="margin-top:6px">Add these</button></details>
+      <div class="row"><button class="btn grow" id="save">Save</button><button class="btn ghost" id="cancel">Cancel</button></div>
+      ${existing ? `<button class="btn danger" id="del" style="width:100%">Delete recipe</button>` : ''}
+    </div>`);
+  const ings = el.querySelector('#ings');
+  const drawColors = () => {
+    el.querySelector('#colors').innerHTML = COLORS.map(c => `<button data-c="${c}" class="${c === draft.color ? 'on' : ''}" style="background:${c}" aria-label="Color"></button>`).join('');
+    el.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { draft.color = b.dataset.c; drawColors(); });
+  };
+  const drawIngs = () => {
+    ings.innerHTML = draft.items.length ? draft.items.map((it, i) => `<div class="ing" data-i="${i}">
+        <input type="text" inputmode="decimal" data-f="amount" placeholder="Qty" value="${esc(it.amount)}">
+        <input type="text" data-f="unit" placeholder="Unit" value="${esc(it.unit || '')}" list="units">
+        <input type="text" data-f="name" placeholder="Ingredient" value="${esc(it.name)}">
+        <div class="full"><select data-f="category">${CATEGORIES.map(c => `<option ${c === it.category ? 'selected' : ''}>${c}</option>`).join('')}</select>
+        <button class="iconbtn" data-x="${i}" aria-label="Remove">✕</button></div></div>`).join('')
+      : `<div class="small muted" style="padding:6px 0">No ingredients yet.</div>`;
+    ings.querySelectorAll('[data-i]').forEach(row => {
+      const it = draft.items[+row.dataset.i];
+      row.querySelectorAll('[data-f]').forEach(inp => {
+        inp.oninput = () => {
+          it[inp.dataset.f] = inp.value;
+          if (inp.dataset.f === 'category') it.catTouched = true;
+          if (inp.dataset.f === 'name' && !it.catTouched) { it.category = guessCategory(inp.value); row.querySelector('[data-f=category]').value = it.category; }
+        };
+      });
+      row.querySelector('[data-x]').onclick = () => { draft.items.splice(+row.dataset.i, 1); drawIngs(); };
+    });
+  };
+  drawColors(); drawIngs();
+  if (!document.getElementById('units')) {
+    const dl = document.createElement('datalist'); dl.id = 'units';
+    dl.innerHTML = Object.keys(UNIT_ALIASES).map(u => `<option value="${u}">`).join(''); document.body.appendChild(dl);
+  }
+  el.querySelector('#addIng').onclick = () => { draft.items.push({ amount: '', unit: '', name: '', category: 'Other', catTouched: false }); drawIngs(); ings.querySelector('.ing:last-child [data-f=amount]').focus(); };
+  el.querySelector('#doPaste').onclick = () => {
+    const ta = el.querySelector('#paste');
+    for (const line of ta.value.split('\n')) { const p = parseLine(line); if (p) draft.items.push({ amount: p.amount == null ? '' : fmtNum(p.amount), unit: p.unit || '', name: p.name, category: guessCategory(p.name), catTouched: false }); }
+    ta.value = ''; el.querySelector('details').open = false; drawIngs();
+  };
+  el.querySelector('#rname').oninput = e => draft.name = e.target.value;
+  el.querySelector('#cancel').onclick = close;
+  if (existing) el.querySelector('#del').onclick = async () => {
+    if (!confirm(`Delete ${existing.name}? Its items already on the list stay there, without the color.`)) return;
+    const { error } = await sb.from('grocery_recipes').delete().eq('id', existing.id);
+    if (!fail(error, 'delete')) { await loadAll(); close(); }
+  };
+  el.querySelector('#save').onclick = async () => {
+    const name = draft.name.trim(); if (!name) { toast('Give the recipe a name'); return; }
+    const btn = el.querySelector('#save'); btn.disabled = true;
+    let rid = existing?.id;
+    if (existing) {
+      const { error } = await sb.from('grocery_recipes').update({ name, color: draft.color }).eq('id', rid);
+      if (fail(error, 'save')) { btn.disabled = false; return; }
+      const d = await sb.from('grocery_recipe_items').delete().eq('recipe_id', rid);
+      if (fail(d.error, 'save ingredients')) { btn.disabled = false; return; }
+    } else {
+      const { data, error } = await sb.from('grocery_recipes').insert({ household_id: state.householdId, name, color: draft.color }).select().single();
+      if (fail(error, 'save')) { btn.disabled = false; return; }
+      rid = data.id;
+    }
+    const rows = draft.items.filter(i => i.name.trim()).map((i, n) => ({
+      recipe_id: rid, household_id: state.householdId, name: i.name.trim(),
+      amount: String(i.amount).trim() === '' ? null : parseAmount(String(i.amount)), unit: normUnit(i.unit), category: i.category || 'Other', position: n,
+    }));
+    if (rows.length) { const { error } = await sb.from('grocery_recipe_items').insert(rows); if (fail(error, 'save ingredients')) { btn.disabled = false; return; } }
+    // remember category choices the user made by hand
+    const fixes = draft.items.filter(i => i.name.trim() && i.catTouched && i.category !== guessCategory(i.name))
+      .map(i => ({ household_id: state.householdId, name_key: nameKey(i.name), category: i.category }));
+    if (fixes.length) await sb.from('grocery_category_fixes').upsert(fixes);
+    await loadAll(); close(); toast('Saved');
+  };
+  if (!existing) el.querySelector('#rname').focus();
+}
+
+/* ---------- household ---------- */
+function renderHome() {
+  const me = state.session.user;
+  $app.innerHTML = `
+    <header class="top"><h1>Household</h1></header>
+    <div class="card stack">
+      <label class="small muted">Name</label>
+      <div class="row"><input type="text" id="hhn" class="grow" value="${esc(state.household?.name)}"><button class="btn small" id="saveN">Save</button></div>
+    </div>
+    <div class="card">
+      <b>Members</b>
+      ${state.members.map(m => `<div class="row" style="padding:8px 0;border-top:1px solid var(--line);margin-top:8px"><span class="grow">${esc(m.email)}${m.user_id === me.id ? ' <span class="muted small">(you)</span>' : ''}</span></div>`).join('')}
+      ${state.invites.length ? `<div style="margin-top:12px"><b>Invited</b> <span class="small muted">(they join when they sign in with this email)</span></div>
+        ${state.invites.map(i => `<div class="row" style="padding:6px 0"><span class="grow muted">${esc(i.email)}</span><button class="iconbtn" data-uninv="${esc(i.email)}">✕</button></div>`).join('')}` : ''}
+      <form class="row" id="invForm" style="margin-top:12px"><input type="email" id="invEmail" class="grow" placeholder="Invite by email"><button class="btn small">Invite</button></form>
+      <p class="small muted" style="margin:8px 0 0">Send them the app link. When they sign in with that email, they're in.</p>
+    </div>
+    <div class="card stack">
+      <div class="small muted">Signed in as ${esc(me.email)}</div>
+      <button class="btn ghost" id="out">Sign out</button>
+    </div>`;
+  document.getElementById('saveN').onclick = async () => {
+    const { error } = await sb.from('grocery_households').update({ name: document.getElementById('hhn').value.trim() || 'Household' }).eq('id', state.householdId);
+    if (!fail(error, 'rename')) { toast('Saved'); await loadAll(); }
+  };
+  document.getElementById('invForm').onsubmit = async e => {
+    e.preventDefault(); const em = document.getElementById('invEmail').value.trim().toLowerCase(); if (!em) return;
+    if (state.members.some(m => m.email === em)) { toast('Already a member'); return; }
+    const { error } = await sb.from('grocery_invites').upsert({ household_id: state.householdId, email: em });
+    if (!fail(error, 'invite')) { toast(`Invited ${em}`); await loadAll(); render(); }
+  };
+  $app.querySelectorAll('[data-uninv]').forEach(b => b.onclick = async () => {
+    const { error } = await sb.from('grocery_invites').delete().eq('household_id', state.householdId).eq('email', b.dataset.uninv);
+    if (!fail(error, 'remove the invite')) { await loadAll(); render(); }
+  });
+  document.getElementById('out').onclick = async () => { if (channel) sb.removeChannel(channel); await sb.auth.signOut(); };
+}
+
+// expose for tests
+window.__groceries = { parseLine, nameKey, guessCategory, state, mergedLines, render };
+boot();
+</script>
+</body>
+</html>
