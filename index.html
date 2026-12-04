@@ -520,13 +520,41 @@ function renderRecipes() {
     ${state.recipes.length ? `<div class="items">${state.recipes.map(r => {
       const items = state.recipeItems.filter(i => i.recipe_id === r.id);
       return `<div class="recipe"><span class="swatch" style="background:${r.color}"></span>
-        <div class="txt" data-edit="${r.id}"><b>${esc(r.name)}</b><div class="small muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${items.length ? esc(items.map(i => i.name).join(', ')) : 'No ingredients yet'}</div></div>
+        <div class="txt" data-edit="${r.id}"><b>${esc(r.name)}</b><div class="small muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${stepsOf(r).length ? `📝 ${stepsOf(r).length} steps · ` : ''}${items.length ? esc(items.map(i => i.name).join(', ')) : 'No ingredients yet'}</div></div>
         <button class="btn small ghost" data-add="${r.id}">＋ List</button></div>`;
     }).join('')}</div>` : `<div class="empty"><div style="font-size:44px">📖</div>No recipes yet.<br>Tap <b>＋ New</b> to save your first meal.</div>`}
   `;
   document.getElementById('newR').onclick = () => openRecipeEditor(null);
-  $app.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => openRecipeEditor(b.dataset.edit));
+  $app.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => openRecipeView(b.dataset.edit));
   $app.querySelectorAll('[data-add]').forEach(b => b.onclick = async () => { b.disabled = true; await addRecipeToList(b.dataset.add); });
+}
+// instructions are stored one step per line; tolerate pasted "1." / "Step 2:" / bullets
+function stepsOf(r) {
+  return String(r?.instructions || '').split('\n')
+    .map(l => l.trim().replace(/^(step\s*)?\d+\s*[.):-]?\s+/i, '').replace(/^[-•*]\s*/, '').trim()).filter(Boolean);
+}
+function openRecipeView(id) {
+  const r = recipeById(id); if (!r) return;
+  const items = state.recipeItems.filter(i => i.recipe_id === id);
+  const steps = stepsOf(r);
+  const { el, close } = sheet(`
+    <div class="row" style="margin-bottom:12px"><span class="swatch" style="background:${r.color};height:28px;width:10px"></span><h2 class="grow" style="margin:0">${esc(r.name)}</h2></div>
+    <div class="cat" style="margin-top:4px">Ingredients</div>
+    <div class="card" style="padding:4px 14px">${items.length ? items.map(i => `<div style="padding:7px 0;border-top:1px solid var(--line)" class="ingline"><b style="font-weight:600">${esc(fmtQty(i.amount == null ? null : Number(i.amount), i.unit))}</b> ${esc(i.name)}</div>`).join('') : '<div class="muted small" style="padding:8px 0">No ingredients yet.</div>'}</div>
+    <div class="cat">Instructions</div>
+    ${steps.length ? `<div class="card" style="padding:4px 14px">${steps.map((t, n) => `
+      <label class="step" style="display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-top:${n ? '1px solid var(--line)' : '0'};cursor:pointer">
+        <input type="checkbox" style="width:20px;height:20px;margin:1px 0 0;flex:none;accent-color:var(--brand)">
+        <span><b style="color:var(--muted);margin-right:6px">${n + 1}.</b><span class="steptxt">${esc(t)}</span></span></label>`).join('')}</div>`
+      : `<div class="card muted small">No instructions yet. Tap <b>Edit</b> to add steps, one per line.</div>`}
+    <div class="row" style="margin-top:14px"><button class="btn grow" id="toList">＋ Add to list</button><button class="btn ghost" id="edit">Edit</button><button class="btn ghost" id="done">Close</button></div>`);
+  el.querySelector('.ingline')?.style.setProperty('border-top', '0');
+  el.querySelectorAll('.step input').forEach(cb => cb.onchange = () => {
+    const t = cb.closest('.step').querySelector('.steptxt'); t.style.textDecoration = cb.checked ? 'line-through' : ''; t.style.color = cb.checked ? 'var(--muted)' : '';
+  });
+  el.querySelector('#toList').onclick = async e => { e.target.disabled = true; await addRecipeToList(id); close(); };
+  el.querySelector('#edit').onclick = () => { el.closest('.scrim').remove(); openRecipeEditor(id); };
+  el.querySelector('#done').onclick = close;
 }
 function nextColor() {
   const used = new Map(COLORS.map(c => [c, 0])); for (const r of state.recipes) if (used.has(r.color)) used.set(r.color, used.get(r.color) + 1);
@@ -535,7 +563,7 @@ function nextColor() {
 function openRecipeEditor(id) {
   const existing = id ? recipeById(id) : null;
   const draft = {
-    name: existing?.name || '', color: existing?.color || nextColor(),
+    name: existing?.name || '', color: existing?.color || nextColor(), instructions: existing?.instructions || '',
     items: id ? state.recipeItems.filter(i => i.recipe_id === id).map(i => ({ ...i, amount: i.amount == null ? '' : fmtNum(Number(i.amount)), catTouched: true })) : [],
   };
   const { el, close } = sheet(`<h2>${existing ? 'Edit recipe' : 'New recipe'}</h2>
@@ -547,6 +575,8 @@ function openRecipeEditor(id) {
       <details><summary class="small muted" style="cursor:pointer">Paste a list of ingredients</summary>
         <textarea id="paste" rows="5" style="margin-top:8px" placeholder="One per line, e.g.&#10;2 lb chicken thighs&#10;1 onion&#10;3 cloves garlic&#10;8 tortillas"></textarea>
         <button class="btn small" id="doPaste" style="margin-top:6px">Add these</button></details>
+      <div><label class="small muted" for="instr">Instructions: one step per line</label>
+        <textarea id="instr" rows="6" style="margin-top:6px" placeholder="Brown the beef with the onion&#10;Add taco seasoning and a splash of water&#10;Warm the tortillas&#10;Build tacos">${esc(draft.instructions)}</textarea></div>
       <div class="row"><button class="btn grow" id="save">Save</button><button class="btn ghost" id="cancel">Cancel</button></div>
       ${existing ? `<button class="btn danger" id="del" style="width:100%">Delete recipe</button>` : ''}
     </div>`);
@@ -587,6 +617,7 @@ function openRecipeEditor(id) {
     ta.value = ''; el.querySelector('details').open = false; drawIngs();
   };
   el.querySelector('#rname').oninput = e => draft.name = e.target.value;
+  el.querySelector('#instr').oninput = e => draft.instructions = e.target.value;
   el.querySelector('#cancel').onclick = close;
   if (existing) el.querySelector('#del').onclick = async () => {
     if (!confirm(`Delete ${existing.name}? Its items already on the list stay there, without the color.`)) return;
@@ -598,12 +629,12 @@ function openRecipeEditor(id) {
     const btn = el.querySelector('#save'); btn.disabled = true;
     let rid = existing?.id;
     if (existing) {
-      const { error } = await sb.from('grocery_recipes').update({ name, color: draft.color }).eq('id', rid);
+      const { error } = await sb.from('grocery_recipes').update({ name, color: draft.color, instructions: draft.instructions.trim() }).eq('id', rid);
       if (fail(error, 'save')) { btn.disabled = false; return; }
       const d = await sb.from('grocery_recipe_items').delete().eq('recipe_id', rid);
       if (fail(d.error, 'save ingredients')) { btn.disabled = false; return; }
     } else {
-      const { data, error } = await sb.from('grocery_recipes').insert({ household_id: state.householdId, name, color: draft.color }).select().single();
+      const { data, error } = await sb.from('grocery_recipes').insert({ household_id: state.householdId, name, color: draft.color, instructions: draft.instructions.trim() }).select().single();
       if (fail(error, 'save')) { btn.disabled = false; return; }
       rid = data.id;
     }
