@@ -77,6 +77,8 @@
   .recipe:first-child { border-top: 0; }
   .swatch { width: 14px; height: 40px; border-radius: 6px; flex: none; }
   .recipe .txt { flex: 1; min-width: 0; cursor: pointer; }
+  .seg button { flex: 1; border: 0; background: transparent; padding: 8px 0; border-radius: 9px; cursor: pointer; color: var(--muted); font-weight: 600; }
+  .seg button.on { background: var(--brand); color: var(--brand-ink); }
   .colors { display: flex; flex-wrap: wrap; gap: 8px; }
   .colors button { width: 30px; height: 30px; border-radius: 50%; border: 3px solid transparent; cursor: pointer; }
   .colors button.on { border-color: var(--ink); }
@@ -247,7 +249,7 @@ function fmtQty(amount, unit) {
 const COLORS = ['#e05a4f', '#3b82c4', '#e0a030', '#4caf6a', '#9b5fc0', '#e07aa8', '#2fa8a0', '#c4703b', '#6574d8', '#8a9a3a'];
 const state = {
   session: null, householdId: null, household: null, tab: 'list',
-  recipes: [], recipeItems: [], list: [], fixes: new Map(), members: [], invites: [],
+  recipes: [], otherRecipes: [], recipeItems: [], list: [], recipeScope: (() => { try { return localStorage.getItem('recipeScope') || 'ours'; } catch (_) { return 'ours'; } })(), fixes: new Map(), members: [], invites: [],
 };
 const $app = document.getElementById('app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -257,7 +259,8 @@ function toast(msg) {
   setTimeout(() => t.remove(), 2600);
 }
 function fail(error, what) { if (error) { console.error(error); toast(`Couldn't ${what}: ${error.message}`); return true; } return false; }
-const recipeById = id => state.recipes.find(r => r.id === id);
+const recipeById = id => state.recipes.find(r => r.id === id) || state.otherRecipes.find(r => r.id === id);
+const isOurs = r => r && r.household_id === state.householdId;
 
 /* ---------- auth ---------- */
 async function boot() {
@@ -345,15 +348,15 @@ async function loadAll() {
   const hh = state.householdId;
   const [h, r, ri, li, fx, m, inv] = await Promise.all([
     sb.from('grocery_households').select('*').eq('id', hh).single(),
-    sb.from('grocery_recipes').select('*').eq('household_id', hh).order('name'),
-    sb.from('grocery_recipe_items').select('*').eq('household_id', hh).order('position'),
+    sb.from('grocery_recipes').select('*, grocery_households(name)').order('name'),
+    sb.from('grocery_recipe_items').select('*').order('position'),
     sb.from('grocery_list_items').select('*').eq('household_id', hh).order('created_at'),
     sb.from('grocery_category_fixes').select('*').eq('household_id', hh),
     sb.from('grocery_members').select('*').eq('household_id', hh).order('joined_at'),
     sb.from('grocery_invites').select('*').eq('household_id', hh).order('invited_at'),
   ]);
   for (const res of [h, r, ri, li, fx, m, inv]) if (fail(res.error, 'load data')) return;
-  state.household = h.data; state.recipes = r.data; state.recipeItems = ri.data; state.list = li.data;
+  state.household = h.data; state.recipes = r.data.filter(x => x.household_id === hh); state.otherRecipes = r.data.filter(x => x.household_id !== hh); state.recipeItems = ri.data; state.list = li.data;
   state.fixes = new Map(fx.data.map(f => [f.name_key, f.category]));
   state.members = m.data; state.invites = inv.data;
 }
@@ -524,19 +527,51 @@ async function setCategory(key, category) {
 }
 
 /* ---------- recipes ---------- */
+function recipeRow(r) {
+  const items = state.recipeItems.filter(i => i.recipe_id === r.id);
+  return `<div class="recipe"><span class="swatch" style="background:${r.color}"></span>
+    <div class="txt" data-edit="${r.id}"><b>${esc(r.name)}</b><div class="small muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${stepsOf(r).length ? `📝 ${stepsOf(r).length} steps · ` : ''}${items.length ? esc(items.map(i => i.name).join(', ')) : 'No ingredients yet'}</div></div>
+    <button class="btn small ghost" data-add="${r.id}">＋ List</button></div>`;
+}
 function renderRecipes() {
+  const everyone = state.recipeScope === 'everyone';
+  const ours = state.recipes;
+  // group other households' recipes under their household name
+  const groups = new Map();
+  for (const r of state.otherRecipes) {
+    const k = r.household_id; if (!groups.has(k)) groups.set(k, { name: r.grocery_households?.name || 'Another household', recipes: [] });
+    groups.get(k).recipes.push(r);
+  }
+  const ourName = state.household?.name || 'Our household';
   $app.innerHTML = `
     <header class="top"><h1>Recipes</h1><button class="btn small" id="newR">＋ New</button></header>
-    ${state.recipes.length ? `<div class="items">${state.recipes.map(r => {
-      const items = state.recipeItems.filter(i => i.recipe_id === r.id);
-      return `<div class="recipe"><span class="swatch" style="background:${r.color}"></span>
-        <div class="txt" data-edit="${r.id}"><b>${esc(r.name)}</b><div class="small muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${stepsOf(r).length ? `📝 ${stepsOf(r).length} steps · ` : ''}${items.length ? esc(items.map(i => i.name).join(', ')) : 'No ingredients yet'}</div></div>
-        <button class="btn small ghost" data-add="${r.id}">＋ List</button></div>`;
-    }).join('')}</div>` : `<div class="empty"><div style="font-size:44px">📖</div>No recipes yet.<br>Tap <b>＋ New</b> to save your first meal.</div>`}
+    <div class="seg" role="tablist" style="display:flex;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:3px;margin-bottom:14px">
+      <button data-scope="ours" class="${everyone ? '' : 'on'}" role="tab">Ours</button>
+      <button data-scope="everyone" class="${everyone ? 'on' : ''}" role="tab">Everyone</button>
+    </div>
+    ${!everyone
+      ? (ours.length ? `<div class="items">${ours.map(recipeRow).join('')}</div>`
+          : `<div class="empty"><div style="font-size:44px">📖</div>No recipes yet.<br>Tap <b>＋ New</b> to save your first meal.</div>`)
+      : `${ours.length ? `<div class="cat">${esc(ourName)} (yours)</div><div class="items">${ours.map(recipeRow).join('')}</div>` : ''}
+         ${[...groups.values()].sort((a, b) => a.name.localeCompare(b.name)).map(g => `<div class="cat">${esc(g.name)}</div><div class="items">${g.recipes.map(recipeRow).join('')}</div>`).join('')}
+         ${!groups.size ? `<div class="empty">No other households have recipes yet.</div>` : ''}`}
   `;
   document.getElementById('newR').onclick = () => openRecipeEditor(null);
+  $app.querySelectorAll('[data-scope]').forEach(b => b.onclick = () => {
+    state.recipeScope = b.dataset.scope; try { localStorage.setItem('recipeScope', state.recipeScope); } catch (_) {}
+    renderRecipes();
+  });
   $app.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => openRecipeView(b.dataset.edit));
   $app.querySelectorAll('[data-add]').forEach(b => b.onclick = async () => { b.disabled = true; await addRecipeToList(b.dataset.add); });
+}
+async function copyRecipe(id) {
+  const src = recipeById(id); if (!src) return null;
+  const { data, error } = await sb.from('grocery_recipes').insert({ household_id: state.householdId, name: src.name, color: nextColor(), instructions: src.instructions || '' }).select().single();
+  if (fail(error, 'copy the recipe')) return null;
+  const rows = state.recipeItems.filter(i => i.recipe_id === id).map((i, n) => ({ recipe_id: data.id, household_id: state.householdId, name: i.name,
+    amount: i.amount, unit: i.unit, category: state.fixes.get(nameKey(i.name)) || i.category, position: n }));
+  if (rows.length) { const { error: e2 } = await sb.from('grocery_recipe_items').insert(rows); if (fail(e2, 'copy the ingredients')) return null; }
+  await loadAll(); toast(`Copied ${src.name} to your recipes`); return data.id;
 }
 // instructions are stored one step per line; tolerate pasted "1." / "Step 2:" / bullets
 function stepsOf(r) {
@@ -557,13 +592,19 @@ function openRecipeView(id) {
         <input type="checkbox" style="width:20px;height:20px;margin:1px 0 0;flex:none;accent-color:var(--brand)">
         <span><b style="color:var(--muted);margin-right:6px">${n + 1}.</b><span class="steptxt">${esc(t)}</span></span></label>`).join('')}</div>`
       : `<div class="card muted small">No instructions yet. Tap <b>Edit</b> to add steps, one per line.</div>`}
-    <div class="row" style="margin-top:14px"><button class="btn grow" id="toList">＋ Add to list</button><button class="btn ghost" id="edit">Edit</button><button class="btn ghost" id="done">Close</button></div>`);
+    ${isOurs(r) ? '' : `<p class="small muted" style="margin:12px 2px 0">From ${esc(r.grocery_households?.name || 'another household')}. Copy it to make your own editable version.</p>`}
+    <div class="row" style="margin-top:14px"><button class="btn grow" id="toList">＋ Add to list</button>${isOurs(r) ? '<button class="btn ghost" id="edit">Edit</button>' : '<button class="btn ghost" id="copy">Copy</button>'}<button class="btn ghost" id="done">Close</button></div>`);
   el.querySelector('.ingline')?.style.setProperty('border-top', '0');
   el.querySelectorAll('.step input').forEach(cb => cb.onchange = () => {
     const t = cb.closest('.step').querySelector('.steptxt'); t.style.textDecoration = cb.checked ? 'line-through' : ''; t.style.color = cb.checked ? 'var(--muted)' : '';
   });
   el.querySelector('#toList').onclick = async e => { e.target.disabled = true; await addRecipeToList(id); close(); };
-  el.querySelector('#edit').onclick = () => { el.closest('.scrim').remove(); openRecipeEditor(id); };
+  if (isOurs(r)) el.querySelector('#edit').onclick = () => { el.closest('.scrim').remove(); openRecipeEditor(id); };
+  else el.querySelector('#copy').onclick = async e => {
+    e.target.disabled = true; const newId = await copyRecipe(id);
+    if (newId) { state.recipeScope = 'ours'; try { localStorage.setItem('recipeScope', 'ours'); } catch (_) {} close(); }
+    else e.target.disabled = false;
+  };
   el.querySelector('#done').onclick = close;
 }
 function nextColor() {
