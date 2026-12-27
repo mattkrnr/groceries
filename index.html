@@ -84,7 +84,7 @@
   .colors button.on { border-color: var(--ink); }
   .ing { display: grid; grid-template-columns: 64px 70px 1fr; gap: 6px; padding: 8px 0; border-top: 1px dashed var(--line); }
   .ing:first-child { border-top: 0; }
-  .ing input, .ing select { padding: 8px 9px; font-size: 15px; }
+  .ing input, .ing select { padding: 8px 9px; font-size: 16px; } /* under 16px, iPhones zoom in on tap */
   .ing .full { grid-column: 1 / -1; display: flex; gap: 6px; }
   .ing .full select { flex: 1; }
   .ing .shot { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; }
@@ -92,9 +92,10 @@
   .ing.check { border-left: 4px solid #e0a030; padding-left: 8px; }
 
   /* sheet */
-  .scrim { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 20; display: flex; align-items: flex-end; justify-content: center; }
-  .sheet { background: var(--bg); width: 100%; max-width: 640px; max-height: 88vh; overflow: auto; border-radius: 18px 18px 0 0;
+  .scrim { position: fixed; left: 0; right: 0; top: var(--vvt, 0px); height: var(--vvh, 100dvh); overscroll-behavior: contain; background: rgba(0,0,0,.35); z-index: 20; display: flex; align-items: flex-end; justify-content: center; }
+  .sheet { background: var(--bg); width: 100%; max-width: 640px; max-height: 94%; overflow: hidden auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; border-radius: 18px 18px 0 0;
     padding: 16px 14px calc(18px + env(safe-area-inset-bottom)); }
+  html:has(.scrim), html:has(.scrim) body { overflow: hidden; overscroll-behavior: none; }
   .sheet h2 { margin: 2px 0 12px; font-size: 20px; }
   .pick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .pick button { text-align: left; padding: 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); cursor: pointer; }
@@ -494,6 +495,14 @@ async function addRecipeToList(recipeId) {
 }
 
 /* ---------- sheets ---------- */
+// keep the open sheet inside the part of the screen that's really visible (keyboard, browser bars)
+const vv = window.visualViewport;
+function fitSheet() {
+  if (!vv || vv.scale > 1.01) return; // leave pinch-zoom alone
+  document.documentElement.style.setProperty('--vvh', vv.height + 'px');
+  document.documentElement.style.setProperty('--vvt', Math.max(0, vv.offsetTop) + 'px');
+}
+if (vv) { vv.addEventListener('resize', fitSheet); vv.addEventListener('scroll', fitSheet); fitSheet(); }
 function sheet(html) {
   const s = document.createElement('div'); s.className = 'scrim'; s.innerHTML = `<div class="sheet">${html}</div>`;
   s.onclick = e => { if (e.target === s) close(); };
@@ -687,6 +696,7 @@ function openRecipeEditor(id) {
       if (got.steps.length) { draft.instructions = [draft.instructions.trim(), ...got.steps].filter(Boolean).join('\n'); el.querySelector('#instr').value = draft.instructions; }
       const doubts = got.items.filter(i => i.doubt).length;
       msg.innerHTML = `<b>Found ${got.items.length} ingredient${got.items.length === 1 ? '' : 's'} and ${got.steps.length} step${got.steps.length === 1 ? '' : 's'}.</b> Compare each amount with its picture before saving.${doubts ? ` Fractions are easy to misread, so ${doubts} ${doubts === 1 ? 'is' : 'are'} marked to check.` : ''}${/[½¼¾⅓⅔⅛]/.test(got.steps.join()) ? ' Check fractions in the steps too.' : ''}${got.struck ? ' Some steps were crossed off in ReciMe, so check their wording below.' : ''}`;
+      el.scrollTop = 0; // back to the name, which still needs typing
     } catch (err) {
       console.error(err); if (el.isConnected) msg.textContent = "Couldn't read the screenshots. Check your connection and try again.";
     } finally { btn.disabled = save.disabled = false; btn.textContent = '📷 Import from screenshots'; }
@@ -729,7 +739,7 @@ function openRecipeEditor(id) {
     if (fixes.length) await sb.from('grocery_category_fixes').upsert(fixes);
     await loadAll(); close(); toast('Saved');
   };
-  if (!existing) el.querySelector('#rname').focus();
+  if (!existing && !matchMedia('(pointer: coarse)').matches) el.querySelector('#rname').focus(); // no surprise keyboard on phones
 }
 
 /* ---------- recipe screenshots (read on this device, nothing is uploaded) ---------- */
