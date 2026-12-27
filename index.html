@@ -151,6 +151,7 @@ const PHRASES = {
   'green onion': 'Produce', 'sweet potato': 'Produce', 'lemon juice': 'Pantry', 'lime juice': 'Pantry', 'maple syrup': 'Pantry',
   'pasta sauce': 'Pasta, Sauce & Grains', 'marinara': 'Pasta, Sauce & Grains', 'alfredo': 'Pasta, Sauce & Grains',
   'pesto': 'Pasta, Sauce & Grains', 'vodka sauce': 'Pasta, Sauce & Grains', 'spaghetti sauce': 'Pasta, Sauce & Grains',
+  'chuck roast': 'Meat & Seafood', 'pot roast': 'Meat & Seafood', 'bay lea': 'Spices & Baking', 'bouillon': 'Canned & Jarred',
   'rice vinegar': 'Pantry', 'rice cake': 'Snacks',
 };
 const WORDS = {
@@ -685,7 +686,7 @@ function openRecipeEditor(id) {
       draft.items.push(...got.items); drawIngs();
       if (got.steps.length) { draft.instructions = [draft.instructions.trim(), ...got.steps].filter(Boolean).join('\n'); el.querySelector('#instr').value = draft.instructions; }
       const doubts = got.items.filter(i => i.doubt).length;
-      msg.innerHTML = `<b>Found ${got.items.length} ingredient${got.items.length === 1 ? '' : 's'} and ${got.steps.length} step${got.steps.length === 1 ? '' : 's'}.</b> Compare each amount with its picture before saving.${doubts ? ` Fractions are easy to misread, so ${doubts} ${doubts === 1 ? 'is' : 'are'} marked to check.` : ''}${/[½¼¾⅓⅔⅛]/.test(got.steps.join()) ? ' Check fractions in the steps too.' : ''}`;
+      msg.innerHTML = `<b>Found ${got.items.length} ingredient${got.items.length === 1 ? '' : 's'} and ${got.steps.length} step${got.steps.length === 1 ? '' : 's'}.</b> Compare each amount with its picture before saving.${doubts ? ` Fractions are easy to misread, so ${doubts} ${doubts === 1 ? 'is' : 'are'} marked to check.` : ''}${/[½¼¾⅓⅔⅛]/.test(got.steps.join()) ? ' Check fractions in the steps too.' : ''}${got.struck ? ' Some steps were crossed off in ReciMe, so check their wording below.' : ''}`;
     } catch (err) {
       console.error(err); if (el.isConnected) msg.textContent = "Couldn't read the screenshots. Check your connection and try again.";
     } finally { btn.disabled = save.disabled = false; btn.textContent = '📷 Import from screenshots'; }
@@ -745,6 +746,57 @@ async function shotCanvas(file) {
     c.getContext('2d', { willReadFrequently: true }).drawImage(img, 0, 0, c.width, c.height);
     return c;
   } finally { URL.revokeObjectURL(url); }
+}
+// Copy of a screenshot that is easier to read: no status bar, ingredient pictures or crossed-off lines.
+function cleanShot(src) {
+  const W = src.width, H = src.height, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(src, 0, 0);
+  const im = x.getImageData(0, 0, W, H), d = im.data, hist = new Uint32Array(256);
+  for (let i = 0; i < d.length; i += 16) hist[d[i + 1]]++;
+  let bg = 0; for (let i = 1; i < 256; i++) if (hist[i] > hist[bg]) bg = i;
+  const ink = new Uint8Array(W * H);
+  for (let i = 0; i < ink.length; i++) ink[i] = Math.max(Math.abs(d[i * 4] - bg), Math.abs(d[i * 4 + 1] - bg), Math.abs(d[i * 4 + 2] - bg)) > 45 ? 1 : 0;
+  const wipe = i => { d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = bg; ink[i] = 0; };
+  const u = W / 1179; // sizes below were measured on a 1179px wide screenshot
+  if (H / W > 1.7) for (let i = 0; i < W * Math.round(130 * u); i++) if (ink[i]) wipe(i);
+  // crossed-off steps: long thin horizontal lines through the text
+  let struck = 0; const thin = Math.max(2, Math.round(6 * u)), minRun = Math.round(110 * u);
+  const strike = [];
+  for (let y = 0; y < H; y++) for (let a = 0; a < W;) {
+    if (!ink[y * W + a]) { a++; continue; }
+    let b = a; while (b < W && ink[y * W + b]) b++;
+    if (b - a >= minRun) strike.push([y, a, b]);
+    a = b;
+  }
+  const lineAt = new Set();
+  for (const [y, a, b] of strike) {
+    const erase = []; let letters = 0;
+    for (let i = a; i < b; i++) {
+      let t = y, m = y; while (t > 0 && ink[(t - 1) * W + i] && y - t < 60) t--; while (m < H - 1 && ink[(m + 1) * W + i] && m - y < 60) m++;
+      if (m - t + 1 <= thin) erase.push(y * W + i); else letters++;
+    }
+    if (letters && erase.length > (b - a) * .25) { lineAt.add(Math.round(y / (12 * u))); strike.erase = (strike.erase || []).concat(erase); }
+  }
+  struck = lineAt.size; for (const i of strike.erase || []) wipe(i);
+  // small pictures and checkboxes standing on their own to the left of the text
+  const q = Math.max(2, Math.round(4 * u)), gw = Math.ceil(W / q), gh = Math.ceil(H / q), grid = new Uint8Array(gw * gh);
+  for (let y = 0; y < H; y++) for (let a = 0; a < W; a++) if (ink[y * W + a]) grid[(y / q | 0) * gw + (a / q | 0)] = 1;
+  const seen = new Uint8Array(gw * gh);
+  for (let g = 0; g < grid.length; g++) {
+    if (!grid[g] || seen[g] || g % gw > gw * .15) continue;
+    const st = [g]; seen[g] = 1; let x0 = gw, x1 = 0, y0 = gh, y1 = 0;
+    while (st.length) {
+      const k = st.pop(), kx = k % gw, ky = k / gw | 0; x0 = Math.min(x0, kx); x1 = Math.max(x1, kx); y0 = Math.min(y0, ky); y1 = Math.max(y1, ky);
+      for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) { const X = kx + i, Y = ky + j; if (X < 0 || Y < 0 || X >= gw || Y >= gh) continue; const n = Y * gw + X; if (grid[n] && !seen[n]) { seen[n] = 1; st.push(n); } }
+    }
+    const w = (x1 - x0 + 1) * q / u, h = (y1 - y0 + 1) * q / u;
+    if (w > 135 || h > 150 || (h < 44 && w < 60)) continue; // text or a step number
+    let near = gw; for (let y = y0; y <= y1; y++) for (let i = x1 + 1; i < Math.min(gw, x1 + 160 * u / q); i++) if (grid[y * gw + i]) { near = Math.min(near, i); break; }
+    if (near === gw || (near - x1 - 1) * q / u < 26) continue;
+    for (let y = Math.max(0, y0 - 1) * q; y < Math.min(H, (y1 + 2) * q); y++) for (let i = Math.max(0, x0 - 1) * q; i < Math.min(W, (x1 + 2) * q); i++) { const n = y * W + i; d[n * 4] = d[n * 4 + 1] = d[n * 4 + 2] = bg; }
+  }
+  x.putImageData(im, 0, 0);
+  return { canvas: c, struck };
 }
 // Grey, tightly cropped 32x32 picture of the ink in a box, plus its shape. Works for light and dark screens.
 function inkPatch(canvas, b) {
@@ -901,7 +953,8 @@ function stitch(shots) {
 const COOK_VERB = /^(?:preheat|heat|add|mix|stir|whisk|combine|cook|bake|boil|bring|place|put|pour|season|sear|saut[eé]|serve|remove|drain|chop|slice|dice|cut|in an?|in the|once|while|when|meanwhile|using|then|transfer|toss|simmer|reduce|let|set|melt|fold|roast|grill|fry|brown|blend|spread|sprinkle|top|cover|garnish|line|grease|return|turn|prepare|make|assemble|marinate|coat|rub|roll|shape|form|flip|repeat|divide|arrange|layer|pat|rinse|allow|start|beat|knead|refrigerate|chill)\b/i;
 const HEAD_ING = /^(?:\d+\s+)?ingredients?\b[^a-z]*$/i, HEAD_STEP = /^(?:instructions?|directions?|method|steps|preparation|how to make(?: it)?)\b[^a-z]*$/i;
 const HEAD_END = /^(?:nutrition(?: facts| info(?:rmation)?)?|notes?|comments?|reviews?|equipment|tags|source|you may also like|related recipes)\b[^a-z]*$/i;
-const CHROME = /^(?:add (?:all )?to (?:groceries|grocery list|shopping list|cart|meal plan)|start cooking|cook mode|view (?:original )?(?:recipe|source)|convert units|edit|share|save|done|back|metric|us|imperial)$/i;
+const CHROME = /^(?:add (?:all )?to (?:groceries|grocery list|shopping list|cart|meal plan)|start cooking|cook mode|view (?:original )?(?:recipe|source)|convert units|edit|share|save|done|back|metric|us|imperial)$|^(?:.{0,3}\s)?back\b.*\bedit\b|^.{0,4}add to list\b|^.{0,4}order groc/i;
+const NO_AMT = /\((?:to taste|quantity|optional|as needed|for )/i;
 const TABS = /ingredients.*(?:method|instructions|directions|steps|nutrition)|(?:method|instructions|directions|steps).*nutrition/i;
 const META = /^(?:serves\b|servings?\b|yields?\b|prep\b|cook(?:ing)? time|total\b|[-–+\s\d]*(?:servings?|serves|people|portions?|mins?|minutes|hrs?|hours?|kcal|calories)\b)/i;
 const AMT = /^(?:\d|[½¼¾⅓⅔⅛]|a (?:pinch|handful|few|splash|drizzle|dash)\b)/i;
@@ -920,6 +973,8 @@ function rowsToRecipe(rows) {
     const t = r.text, before = prev; prev = r;
     if (HEAD_ING.test(t)) { section = 'ing'; headed = true; continue; }
     if (HEAD_STEP.test(t)) { section = 'step'; marker = true; continue; }
+    if (section === 'end' && before && before.canvas !== r.canvas) section = null;
+    if (/\bcook step.by.step$/i.test(t)) { section = 'step'; marker = true; continue; }
     if (HEAD_END.test(t)) { section = 'end'; continue; }
     if (CHROME.test(t) || (TABS.test(t) && t.split(' ').length <= 5)) continue;
     if (section !== 'step' && META.test(t) && t.split(' ').length <= 8) continue;
@@ -934,11 +989,11 @@ function rowsToRecipe(rows) {
       if (fresh) steps.push(t); else steps[steps.length - 1] = `${last} ${t}`;
       marker = false; continue;
     }
-    if (AMT.test(t)) { section = 'ing'; ings.push({ text: t, doubt: r.doubt, rows: [r] }); continue; }
+    if (AMT.test(t) || (section !== 'step' && NO_AMT.test(t) && !/^\(/.test(t))) { section = 'ing'; ings.push({ text: t, doubt: r.doubt, rows: [r] }); continue; }
     if (section !== 'ing') continue;                         // title and anything above the ingredients
     if (/:$/.test(t) || /^for (?:the|serving)\b/i.test(t)) continue; // "For the sauce:"
     const last = ings[ings.length - 1], p = pitch(before, r);
-    const wraps = last && last.rows[last.rows.length - 1] === before && (/(?:,|\band|\bor|\bof|\()$/i.test(last.text) || /^[(&]/.test(t) || (p && itemPitch && p < itemPitch * .75));
+    const wraps = last && last.rows[last.rows.length - 1] === before && (/(?:,|\band|\bor|\bof|\([^)]*)$/i.test(last.text) || /^[(&]/.test(t) || (p && itemPitch && p < itemPitch * .75));
     if (wraps) { last.text += ' ' + t; last.rows.push(r); last.doubt ||= r.doubt; }
     else ings.push({ text: t, doubt: r.doubt, rows: [r] });
   }
@@ -971,15 +1026,18 @@ async function readScreenshots(files, onProgress) {
   const mod = await import(OCR_URL); const createWorker = mod.createWorker || mod.default.createWorker;
   const worker = await createWorker('eng');
   try {
-    const shots = [];
+    const shots = []; let struck = false;
     for (let i = 0; i < files.length; i++) {
       onProgress(files.length > 1 ? `Reading ${i + 1} of ${files.length}…` : 'Reading…');
       const canvas = await shotCanvas(files[i]);
-      const { data } = await worker.recognize(canvas, {}, { blocks: true, text: false });
-      shots.push(shotRows(data, canvas));
+      const clean = cleanShot(canvas); struck ||= clean.struck > 1;
+      const { data } = await worker.recognize(clean.canvas, {}, { blocks: true, text: false });
+      shots.push(shotRows(data, clean.canvas).map(r => ({ ...r, canvas })));
     }
     const rows = stitch(shots), out = rowsToRecipe(rows);
-    return { steps: out.steps, text: rows.map(r => r.text).join('\n'),
+    // a line through an "e" leaves a "c"
+    const uncross = t => struck ? t.replace(/\bcach\b/g, 'each').replace(/\barc\b/g, 'are') : t;
+    return { struck, steps: out.steps.map(uncross), text: rows.map(r => r.text).join('\n'),
       items: out.ingredients.map(i => { const p = tidyIngredient(i.text); return p && { amount: p.amount == null ? '' : fmtNum(p.amount), unit: p.unit || '', name: p.name, category: guessCategory(p.name), catTouched: false, doubt: i.doubt, shot: cropOf(i.rows) }; }).filter(Boolean) };
   } finally { worker.terminate(); }
 }
