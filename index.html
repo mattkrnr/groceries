@@ -87,6 +87,9 @@
   .ing input, .ing select { padding: 8px 9px; font-size: 15px; }
   .ing .full { grid-column: 1 / -1; display: flex; gap: 6px; }
   .ing .full select { flex: 1; }
+  .ing .shot { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; }
+  .ing .shot img { max-width: 100%; min-width: 0; border-radius: 6px; border: 1px solid var(--line); object-fit: contain; object-position: left; }
+  .ing.check { border-left: 4px solid #e0a030; padding-left: 8px; }
 
   /* sheet */
   .scrim { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 20; display: flex; align-items: flex-end; justify-content: center; }
@@ -233,7 +236,7 @@ function parseLine(line) {
 function fmtNum(n) {
   const r = Math.round(n * 100) / 100;
   const whole = Math.floor(r), frac = r - whole;
-  const map = [[.25, '¼'], [.5, '½'], [.75, '¾'], [1/3, '⅓'], [2/3, '⅔']];
+  const map = [[.125, '⅛'], [.25, '¼'], [.5, '½'], [.75, '¾'], [1/3, '⅓'], [2/3, '⅔']];
   for (const [v, ch] of map) if (Math.abs(frac - v) < 0.02) return (whole ? whole : '') + ch;
   return String(r);
 }
@@ -621,6 +624,9 @@ function openRecipeEditor(id) {
     <div class="stack">
       <input type="text" id="rname" placeholder="Recipe name, e.g. Chicken tacos" value="${esc(draft.name)}">
       <div class="colors" id="colors"></div>
+      <div><button class="btn ghost" id="shots" style="width:100%">📷 Import from screenshots</button>
+        <input type="file" id="shotFiles" accept="image/*" multiple class="hidden">
+        <div id="shotMsg" class="small muted" role="status" style="margin-top:6px">From ReciMe: pick every screenshot of one recipe at once. They're read on this device, not uploaded.</div></div>
       <div class="card" style="padding:10px 12px"><div id="ings"></div>
         <button class="btn small ghost" id="addIng" style="margin-top:8px">＋ Ingredient</button></div>
       <details><summary class="small muted" style="cursor:pointer">Paste a list of ingredients</summary>
@@ -637,7 +643,8 @@ function openRecipeEditor(id) {
     el.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { draft.color = b.dataset.c; drawColors(); });
   };
   const drawIngs = () => {
-    ings.innerHTML = draft.items.length ? draft.items.map((it, i) => `<div class="ing" data-i="${i}">
+    ings.innerHTML = draft.items.length ? draft.items.map((it, i) => `<div class="ing${it.doubt ? ' check' : ''}" data-i="${i}">
+        ${it.shot ? `<div class="shot"><img src="${it.shot.src}" alt="From your screenshot" style="max-height:${it.shot.lines * 24 + 4}px">${it.doubt ? '<b class="small" style="flex:none">Check amount</b>' : ''}</div>` : ''}
         <input type="text" inputmode="decimal" data-f="amount" placeholder="Qty" value="${esc(it.amount)}">
         <input type="text" data-f="unit" placeholder="Unit" value="${esc(it.unit || '')}" list="units">
         <input type="text" data-f="name" placeholder="Ingredient" value="${esc(it.name)}">
@@ -662,6 +669,27 @@ function openRecipeEditor(id) {
     dl.innerHTML = Object.keys(UNIT_ALIASES).map(u => `<option value="${u}">`).join(''); document.body.appendChild(dl);
   }
   el.querySelector('#addIng').onclick = () => { draft.items.push({ amount: '', unit: '', name: '', category: 'Other', catTouched: false }); drawIngs(); ings.querySelector('.ing:last-child [data-f=amount]').focus(); };
+  el.querySelector('#shots').onclick = () => el.querySelector('#shotFiles').click();
+  el.querySelector('#shotFiles').onchange = async e => {
+    const files = [...e.target.files]; e.target.value = ''; if (!files.length) return;
+    const btn = el.querySelector('#shots'), save = el.querySelector('#save'), msg = el.querySelector('#shotMsg');
+    btn.disabled = save.disabled = true;
+    try {
+      const got = await readScreenshots(files, t => { btn.textContent = t; });
+      if (!el.isConnected) return;
+      if (!got.items.length && !got.steps.length) {
+        el.querySelector('#paste').value = got.text; el.querySelector('details').open = !!got.text;
+        msg.textContent = got.text ? "Couldn't find a recipe in there. The text I read is in the paste box below." : "Couldn't read any text in those screenshots.";
+        return;
+      }
+      draft.items.push(...got.items); drawIngs();
+      if (got.steps.length) { draft.instructions = [draft.instructions.trim(), ...got.steps].filter(Boolean).join('\n'); el.querySelector('#instr').value = draft.instructions; }
+      const doubts = got.items.filter(i => i.doubt).length;
+      msg.innerHTML = `<b>Found ${got.items.length} ingredient${got.items.length === 1 ? '' : 's'} and ${got.steps.length} step${got.steps.length === 1 ? '' : 's'}.</b> Compare each amount with its picture before saving.${doubts ? ` Fractions are easy to misread, so ${doubts} ${doubts === 1 ? 'is' : 'are'} marked to check.` : ''}${/[½¼¾⅓⅔⅛]/.test(got.steps.join()) ? ' Check fractions in the steps too.' : ''}`;
+    } catch (err) {
+      console.error(err); if (el.isConnected) msg.textContent = "Couldn't read the screenshots. Check your connection and try again.";
+    } finally { btn.disabled = save.disabled = false; btn.textContent = '📷 Import from screenshots'; }
+  };
   el.querySelector('#doPaste').onclick = () => {
     const ta = el.querySelector('#paste');
     for (const line of ta.value.split('\n')) { const p = parseLine(line); if (p) draft.items.push({ amount: p.amount == null ? '' : fmtNum(p.amount), unit: p.unit || '', name: p.name, category: guessCategory(p.name), catTouched: false }); }
@@ -701,6 +729,259 @@ function openRecipeEditor(id) {
     await loadAll(); close(); toast('Saved');
   };
   if (!existing) el.querySelector('#rname').focus();
+}
+
+/* ---------- recipe screenshots (read on this device, nothing is uploaded) ---------- */
+const OCR_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.esm.min.js';
+const FRAC_CH = ['½', '¼', '¾', '⅓', '⅔', '⅛'];
+const UNIT_WORD = w => { const t = String(w || '').replace(/[.,)]+$/, ''); return !!(UNIT_LOOKUP[t] || UNIT_LOOKUP[t.toLowerCase()]); };
+
+async function shotCanvas(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image(); img.src = url; await img.decode();
+    const k = Math.min(1, 3200 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    c.getContext('2d', { willReadFrequently: true }).drawImage(img, 0, 0, c.width, c.height);
+    return c;
+  } finally { URL.revokeObjectURL(url); }
+}
+// Grey, tightly cropped 32x32 picture of the ink in a box, plus its shape. Works for light and dark screens.
+function inkPatch(canvas, b) {
+  const w = b.x1 - b.x0, h = b.y1 - b.y0; if (w < 3 || h < 3) return null;
+  const d = canvas.getContext('2d', { willReadFrequently: true }).getImageData(b.x0, b.y0, w, h).data;
+  const g = new Float32Array(w * h), hist = new Uint32Array(256);
+  for (let i = 0; i < g.length; i++) { g[i] = .3 * d[i * 4] + .59 * d[i * 4 + 1] + .11 * d[i * 4 + 2]; hist[g[i] | 0]++; }
+  // the most common shade is the background
+  let bg = 0; for (let i = 1; i < 256; i++) if (hist[i] > hist[bg]) bg = i;
+  let max = 0; for (let i = 0; i < g.length; i++) { g[i] = Math.abs(g[i] - bg); if (g[i] > max) max = g[i]; }
+  if (max < 40) return null;
+  let x0 = w, x1 = -1, y0 = h, y1 = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (g[y * w + x] > max * .4) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  const cw = x1 - x0 + 1, ch = y1 - y0 + 1, N = 32, out = new Float32Array(N * N);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const ax = x0 + Math.floor(x * cw / N), bx = Math.max(ax + 1, x0 + Math.floor((x + 1) * cw / N));
+    const ay = y0 + Math.floor(y * ch / N), by = Math.max(ay + 1, y0 + Math.floor((y + 1) * ch / N));
+    let s = 0; for (let yy = ay; yy < by; yy++) for (let xx = ax; xx < bx; xx++) s += g[yy * w + xx];
+    out[y * N + x] = s / ((bx - ax) * (by - ay)) / max;
+  }
+  // slight blur so different fonts still line up
+  const bl = new Float32Array(N * N); let mean = 0;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    let s = 0, n = 0; for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) { const X = x + i, Y = y + j; if (X >= 0 && Y >= 0 && X < N && Y < N) { s += out[Y * N + X]; n++; } }
+    bl[y * N + x] = s / n; mean += s / n;
+  }
+  mean /= N * N; let norm = 0; for (let i = 0; i < bl.length; i++) { bl[i] -= mean; norm += bl[i] * bl[i]; }
+  norm = Math.sqrt(norm) || 1; for (let i = 0; i < bl.length; i++) bl[i] /= norm;
+  return { px: bl, aspect: cw / ch };
+}
+let amountShapes;
+function getAmountShapes() {
+  if (amountShapes) return amountShapes;
+  const texts = [...FRAC_CH, ...Array.from({ length: 20 }, (_, i) => String(i + 1)), '1/2', '1/3', '1/4', '3/4', '2/3', '1/8'];
+  for (const n of [1, 2, 3, 4]) for (const f of FRAC_CH) texts.push(n + f, `${n} ${f}`);
+  const c = document.createElement('canvas'); c.width = 420; c.height = 130; const x = c.getContext('2d', { willReadFrequently: true });
+  amountShapes = [];
+  for (const font of ['system-ui, -apple-system', 'Helvetica, Arial', 'Georgia, serif']) for (const wt of [400, 700]) for (const t of texts) {
+    x.fillStyle = '#fff'; x.fillRect(0, 0, 420, 130); x.fillStyle = '#000'; x.font = `${wt} 80px ${font}`; x.fillText(t, 20, 95);
+    const p = inkPatch(c, { x0: 0, y0: 0, x1: 420, y1: 130 }); if (p) amountShapes.push({ text: t, ...p });
+  }
+  return amountShapes;
+}
+// Text readers garble ½ ¼ ¾ (even "½" -> "2"), so amounts are checked again by shape.
+function readAmount(canvas, words, raw) {
+  const pad = 3;
+  const b = { x0: Math.max(0, Math.min(...words.map(w => w.bbox.x0)) - pad), y0: Math.max(0, Math.min(...words.map(w => w.bbox.y0)) - pad),
+    x1: Math.min(canvas.width, Math.max(...words.map(w => w.bbox.x1)) + pad), y1: Math.min(canvas.height, Math.max(...words.map(w => w.bbox.y1)) + pad) };
+  const p = inkPatch(canvas, b); if (!p) return null;
+  const whole = matchShape(p, () => true, raw);
+  if (!/\d.*[½¼¾⅓⅔⅛]/.test(whole.text)) return whole;
+  // "2⅔": look at the 2 and the ⅔ separately, which is far more reliable across fonts
+  const cut = firstGap(canvas, b); if (!cut) return whole;
+  const n = inkPatch(canvas, { ...b, x1: cut }), f = inkPatch(canvas, { ...b, x0: cut }); if (!n || !f) return whole;
+  const N = matchShape(n, t => /^\d$/.test(t), ''), F = matchShape(f, t => FRAC_CH.includes(t), '');
+  return { ...whole, text: `${N.text} ${F.text}`, score: Math.min(N.score, F.score) };
+}
+// x of the first blank column after some ink
+function firstGap(canvas, b) {
+  const w = b.x1 - b.x0, h = b.y1 - b.y0, d = canvas.getContext('2d').getImageData(b.x0, b.y0, w, h).data;
+  const bg = d[1]; let seen = false;
+  for (let x = 0; x < w; x++) {
+    let ink = false; for (let y = 0; y < h && !ink; y++) ink = Math.abs(d[(y * w + x) * 4 + 1] - bg) > 70;
+    if (ink) seen = true; else if (seen) return b.x0 + x;
+  }
+  return null;
+}
+function matchShape(p, allow, raw) {
+  const best = new Map();
+  for (const s of getAmountShapes()) {
+    if (!allow(s.text)) continue;
+    let dot = 0; for (let i = 0; i < p.px.length; i++) dot += p.px[i] * s.px[i];
+    const score = dot - .6 * Math.abs(Math.log(p.aspect / s.aspect));
+    const key = s.text.replace(' ', ''); if (!best.has(key) || best.get(key) < score) best.set(key, score);
+  }
+  const rank = [...best.entries()].sort((a, z) => z[1] - a[1]);
+  return { text: rank[0][0].replace(/^(\d)([½¼¾⅓⅔⅛])$/, '$1 $2'), score: rank[0][1], margin: rank[0][1] - rank[1][1], rawScore: best.get(raw.replace(/\s/g, '')) ?? -1 };
+}
+const GARBLED = /^(?:\d{0,2}[%¥][\d;:.,]{0,2}|\d?[%YVv¥“"]\/?[\dasz][;:.,]?|\d{3};?)$/;
+const CLEAN_AMT = /^\d{1,2}(?:\/\d{1,2})?$/;
+function fixAmounts(canvas, words) {
+  const out = []; let doubt = false;
+  for (let i = 0; i < words.length; i++) {
+    const t = words[i].text, next = words[i + 1]?.text;
+    const garbled = GARBLED.test(t) && !/^(?:\d{2,3}%|\d{3})$/.test(t) || (/^(?:1[0-9]{2}|[2-9]\d%|1\d%)$/.test(t) && UNIT_WORD(next) && !/^(g|ml|grams?)$/i.test(next));
+    const clean = CLEAN_AMT.test(t);
+    if (!garbled && !(clean && (i === 0 || UNIT_WORD(next)))) { out.push(t); continue; }
+    // "1 %" : whole number and fraction read as two words
+    const pair = clean && next && GARBLED.test(next) && !/^\d/.test(next);
+    const group = pair ? [words[i], words[i + 1]] : [words[i]];
+    const r = readAmount(canvas, group, group.map(w => w.text).join(''));
+    if (pair) i++;
+    if (!r) { out.push(...group.map(w => w.text)); doubt = true; continue; }
+    if (clean && !pair) {
+      // trust a plain number unless the picture clearly shows a fraction
+      const isFrac = /[½¼¾⅓⅔⅛]/.test(r.text);
+      if (isFrac && r.score > r.rawScore + .08) { out.push(r.text); doubt = true; } else out.push(t);
+    } else { out.push(r.text); doubt = true; } // anything read by shape gets marked for a look
+  }
+  return { text: out.join(' ').replace(/\bIb(s?)\b/g, 'lb$1').replace(/(\d)\s?02\b/g, '$1 oz'), doubt };
+}
+// words -> rows, top to bottom
+function shotRows(data, canvas) {
+  const lines = [];
+  for (const b of data.blocks || []) for (const p of b.paragraphs) for (const l of p.lines) {
+    const words = l.words.filter(w => w.text.trim());
+    if (words.length) lines.push({ words });
+  }
+  const box = ws => ({ x0: Math.min(...ws.map(w => w.bbox.x0)), x1: Math.max(...ws.map(w => w.bbox.x1)), y0: Math.min(...ws.map(w => w.bbox.y0)), y1: Math.max(...ws.map(w => w.bbox.y1)) });
+  lines.forEach(l => l.box = box(l.words)); lines.sort((a, b) => a.box.y0 - b.box.y0);
+  const rows = [];
+  for (const l of lines) {
+    const prev = rows.find(r => { const o = Math.min(r.box.y1, l.box.y1) - Math.max(r.box.y0, l.box.y0); return o > .6 * Math.min(r.box.y1 - r.box.y0, l.box.y1 - l.box.y0); });
+    if (prev) { prev.words = prev.words.concat(l.words).sort((a, b) => a.bbox.x0 - b.bbox.x0); prev.box = box(prev.words); } else rows.push(l);
+  }
+  return rows.map(r => {
+    let ws = r.words;
+    // checkbox circles and icons get read as a stray symbol in front of the text
+    while (ws.length > 1 && (/^[^\p{L}\p{N}½¼¾⅓⅔⅛%¥"“(]+$/u.test(ws[0].text) || /^(?:[OQo©®@()]{1,2})$/.test(ws[0].text) || (/^(?:C|\(?[JjD]\)?)$/.test(ws[0].text) && /^[\d%¥YV½¼¾⅓⅔⅛]/.test(ws[1].text)))) ws = ws.slice(1);
+    const f = fixAmounts(canvas, ws);
+    return { text: f.text.trim(), doubt: f.doubt, box: box(ws), canvas };
+  }).filter(r => /[\p{L}\p{N}]/u.test(r.text));
+}
+const flat = s => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+function alike(a, b) {
+  a = flat(a); b = flat(b); if (!a || !b) return false; if (a === b) return true;
+  if (Math.abs(a.length - b.length) > Math.max(2, a.length * .2) || a.length < 5) return false;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) { const cur = [i]; for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] !== b[j - 1])); prev = cur; }
+  return prev[b.length] <= Math.max(1, a.length * .15);
+}
+// Join scrolled screenshots: drop fixed bars and the lines that appear in both.
+function stitch(shots) {
+  shots = shots.filter((s, i) => !shots.slice(0, i).some(p => s.length && s.filter(r => p.some(q => alike(q.text, r.text) && Math.abs(q.box.y0 - r.box.y0) < 12)).length > s.length * .8));
+  const barred = shots.map((s, i) => s.filter(r => {
+    if (/^\d{1,2}:\d{1,2}\b/.test(r.text) && r.box.y0 < r.canvas.height * .08) return false;
+    return !shots.some((o, j) => j !== i && o.some(q => q.canvas.height === r.canvas.height && Math.abs(q.box.y0 - r.box.y0) < 6 && alike(q.text, r.text) && (r.box.y0 < r.canvas.height * .3 || r.box.y0 > r.canvas.height * .85)));
+  }));
+  let all = barred[0] || [];
+  for (const next of barred.slice(1)) {
+    let cut = null;
+    for (let end = all.length; end > Math.max(0, all.length - 4) && !cut; end--) for (let start = 0; start < Math.min(4, next.length) && !cut; start++) {
+      // run of matching lines that finishes at all[end-1] and begins at next[start]
+      for (let n = Math.min(end, next.length - start); n > 0; n--) {
+        const same = Array.from({ length: n }, (_, k) => alike(all[end - n + k].text, next[start + k].text));
+        if (same[0] && same[n - 1] && same.filter(Boolean).length >= n * .8 && (n > 1 || flat(next[start].text).length > 8)) { cut = { end, from: start + n }; break; }
+      }
+    }
+    if (cut) all = all.slice(0, cut.end).concat(next.slice(cut.from).map((r, i) => i ? r : { ...r, joined: true }));
+    else all = all.concat(next.map((r, i) => i ? r : { ...r, joined: true }));
+  }
+  return all;
+}
+const COOK_VERB = /^(?:preheat|heat|add|mix|stir|whisk|combine|cook|bake|boil|bring|place|put|pour|season|sear|saut[eé]|serve|remove|drain|chop|slice|dice|cut|in an?|in the|once|while|when|meanwhile|using|then|transfer|toss|simmer|reduce|let|set|melt|fold|roast|grill|fry|brown|blend|spread|sprinkle|top|cover|garnish|line|grease|return|turn|prepare|make|assemble|marinate|coat|rub|roll|shape|form|flip|repeat|divide|arrange|layer|pat|rinse|allow|start|beat|knead|refrigerate|chill)\b/i;
+const HEAD_ING = /^(?:\d+\s+)?ingredients?\b[^a-z]*$/i, HEAD_STEP = /^(?:instructions?|directions?|method|steps|preparation|how to make(?: it)?)\b[^a-z]*$/i;
+const HEAD_END = /^(?:nutrition(?: facts| info(?:rmation)?)?|notes?|comments?|reviews?|equipment|tags|source|you may also like|related recipes)\b[^a-z]*$/i;
+const CHROME = /^(?:add (?:all )?to (?:groceries|grocery list|shopping list|cart|meal plan)|start cooking|cook mode|view (?:original )?(?:recipe|source)|convert units|edit|share|save|done|back|metric|us|imperial)$/i;
+const TABS = /ingredients.*(?:method|instructions|directions|steps|nutrition)|(?:method|instructions|directions|steps).*nutrition/i;
+const META = /^(?:serves\b|servings?\b|yields?\b|prep\b|cook(?:ing)? time|total\b|[-–+\s\d]*(?:servings?|serves|people|portions?|mins?|minutes|hrs?|hours?|kcal|calories)\b)/i;
+const AMT = /^(?:\d|[½¼¾⅓⅔⅛]|a (?:pinch|handful|few|splash|drizzle|dash)\b)/i;
+
+function rowsToRecipe(rows) {
+  let section = null; const ings = [], steps = []; let marker = false, headed = false;
+  const hs = rows.map(r => r.box.y1 - r.box.y0).sort((a, b) => a - b), H = hs[hs.length >> 1] || 1;
+  const pitch = (a, b) => a && b && a.canvas === b.canvas && !b.joined ? (b.box.y0 - a.box.y0) / H : null;
+  // are ingredients spaced out enough to tell a wrapped line from a new one?
+  const gaps = []; for (let i = 1; i < rows.length; i++) if (AMT.test(rows[i].text) && AMT.test(rows[i - 1].text)) { const p = pitch(rows[i - 1], rows[i]); if (p) gaps.push(p); }
+  gaps.sort((a, b) => a - b); const itemPitch = gaps[gaps.length >> 1] || 0;
+  const sGaps = []; let prev = null;
+  for (let i = 1; i < rows.length; i++) { const p = pitch(rows[i - 1], rows[i]); if (p) sGaps.push(p); }
+  const tight = Math.min(...sGaps, 9);
+  for (const r of rows) {
+    const t = r.text, before = prev; prev = r;
+    if (HEAD_ING.test(t)) { section = 'ing'; headed = true; continue; }
+    if (HEAD_STEP.test(t)) { section = 'step'; marker = true; continue; }
+    if (HEAD_END.test(t)) { section = 'end'; continue; }
+    if (CHROME.test(t) || (TABS.test(t) && t.split(' ').length <= 5)) continue;
+    if (section !== 'step' && META.test(t) && t.split(' ').length <= 8) continue;
+    if (section === 'end') continue;
+    const stepNo = t.match(/^step\s*(\d+)\b[\s:.)-]*(.*)$/i) || t.match(/^(\d{1,2})[.)]\s+(.*)$/) || (section === 'step' && t.match(/^(\d{1,2})()$/)) || (() => {
+      const m = t.match(/^(\d{1,2})\s+(.+)$/); return m && COOK_VERB.test(m[2]) ? m : (m && section === 'step' && +m[1] === steps.length + 1 && /^[A-Z]/.test(m[2]) ? m : null); })();
+    if (stepNo) { section = 'step'; if (stepNo[2]) { steps.push(stepNo[2]); marker = false; } else marker = true; continue; }
+    if (section !== 'step' && !AMT.test(t) && COOK_VERB.test(t) && t.split(' ').length > 5) { section = 'step'; marker = true; }
+    if (section === 'step') {
+      const p = pitch(before, r), last = steps[steps.length - 1];
+      const fresh = marker || !last || (p != null && p > tight * 1.35 && /[.!?)]$/.test(last)) || (p == null && /[.!?]$/.test(last) && /^[A-Z]/.test(t));
+      if (fresh) steps.push(t); else steps[steps.length - 1] = `${last} ${t}`;
+      marker = false; continue;
+    }
+    if (AMT.test(t)) { section = 'ing'; ings.push({ text: t, doubt: r.doubt, rows: [r] }); continue; }
+    if (section !== 'ing') continue;                         // title and anything above the ingredients
+    if (/:$/.test(t) || /^for (?:the|serving)\b/i.test(t)) continue; // "For the sauce:"
+    const last = ings[ings.length - 1], p = pitch(before, r);
+    const wraps = last && last.rows[last.rows.length - 1] === before && (/(?:,|\band|\bor|\bof|\()$/i.test(last.text) || /^[(&]/.test(t) || (p && itemPitch && p < itemPitch * .75));
+    if (wraps) { last.text += ' ' + t; last.rows.push(r); last.doubt ||= r.doubt; }
+    else ings.push({ text: t, doubt: r.doubt, rows: [r] });
+  }
+  return { ingredients: ings, steps };
+}
+const PREP = /,\s*(?:(?:very|finely|roughly|thinly|freshly|coarsely|lightly|well|and|or|cut|then)\s+)*(?:chopped|minced|diced|sliced|grated|shredded|crushed|peeled|drained|rinsed|melted|softened|beaten|cubed|halved|quartered|divided|trimmed|juiced|zested|cut|to taste|for (?:garnish|serving)|at room temperature|room temperature|optional|plus more).*$/i;
+// tidy one ingredient so it merges with the same item from other meals
+function tidyIngredient(text) {
+  let s = text.replace(/⁄/g, '/').replace(/\s+/g, ' ').trim(), size = '';
+  // "2-3 onions": buy for the larger number
+  s = s.replace(/^(?:\d+(?:\/\d+)?|[½¼¾⅓⅔⅛])\s*(?:-|–|—|to)\s*(?=\d|[½¼¾⅓⅔⅛])/i, '');
+  // "1 (14 oz) can tomatoes": keep the package size at the end; other brackets go
+  s = s.replace(/^(\S+)\s*\(?(\d+(?:\.\d+)?)[\s-]*(oz|ounces?|g|ml|lb)\)?\s+(cans?|jars?|packages?|pkg|bags?|boxes|box|bottles?)\b/i, (_, n, q, u, c) => { size = ` (${q} ${u})`; return `${n} ${c}`; });
+  s = s.replace(/\s*\([^)]*\)?/g, '').replace(PREP, '').replace(/\s+to taste$/i, '').replace(/[\s,.;]+$/, '');
+  const p = parseLine(s); if (!p) return null;
+  p.name += size; return p;
+}
+function cropOf(rows) {
+  const c = rows[0].canvas, own = rows.filter(r => r.canvas === c), m = 8;
+  const x = Math.max(0, Math.min(...own.map(r => r.box.x0)) - m), y = Math.max(0, Math.min(...own.map(r => r.box.y0)) - m);
+  const w = Math.min(c.width, Math.max(...own.map(r => r.box.x1)) + m) - x, h = Math.min(c.height, Math.max(...own.map(r => r.box.y1)) + m) - y;
+  const o = document.createElement('canvas'), k = Math.min(1, 700 / w); o.width = Math.round(w * k); o.height = Math.round(h * k);
+  o.getContext('2d').drawImage(c, x, y, w, h, 0, 0, o.width, o.height);
+  return { src: o.toDataURL('image/jpeg', .8), lines: own.length };
+}
+async function readScreenshots(files, onProgress) {
+  // phones name screenshots in the order they were taken
+  files = [...files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  onProgress('Getting the text reader ready…');
+  const mod = await import(OCR_URL); const createWorker = mod.createWorker || mod.default.createWorker;
+  const worker = await createWorker('eng');
+  try {
+    const shots = [];
+    for (let i = 0; i < files.length; i++) {
+      onProgress(files.length > 1 ? `Reading ${i + 1} of ${files.length}…` : 'Reading…');
+      const canvas = await shotCanvas(files[i]);
+      const { data } = await worker.recognize(canvas, {}, { blocks: true, text: false });
+      shots.push(shotRows(data, canvas));
+    }
+    const rows = stitch(shots), out = rowsToRecipe(rows);
+    return { steps: out.steps, text: rows.map(r => r.text).join('\n'),
+      items: out.ingredients.map(i => { const p = tidyIngredient(i.text); return p && { amount: p.amount == null ? '' : fmtNum(p.amount), unit: p.unit || '', name: p.name, category: guessCategory(p.name), catTouched: false, doubt: i.doubt, shot: cropOf(i.rows) }; }).filter(Boolean) };
+  } finally { worker.terminate(); }
 }
 
 /* ---------- household ---------- */
