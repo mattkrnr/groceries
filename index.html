@@ -68,6 +68,12 @@
   .item .name { font-weight: 550; }
   .item .qty { color: var(--muted); font-size: 14px; }
   .item .from { font-size: 12px; color: var(--muted); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .item .times { display: inline-block; padding: 0 7px; border-radius: 999px; background: var(--brand); color: var(--brand-ink); font-size: 14px; font-weight: 700; }
+  .item .uses { font-size: 13px; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
+  .use { display: grid; grid-template-columns: 1fr 72px 84px auto; gap: 6px; align-items: center; padding: 8px 0; border-top: 1px dashed var(--line); }
+  .use:first-child { border-top: 0; }
+  .use input { padding: 8px 9px; font-size: 16px; }
+  .use .who { min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
   .item.done .name, .item.done .qty { text-decoration: line-through; color: var(--muted); }
   .item.done { opacity: .65; }
   .empty { text-align: center; padding: 40px 10px; color: var(--muted); }
@@ -389,6 +395,8 @@ function render() {
   else renderHome();
 }
 
+const rowQty = r => fmtQty(r.amount == null ? null : Number(r.amount), r.unit);
+const sourceLabel = r => r.recipe_id ? (recipeById(r.recipe_id)?.name || 'A meal') : 'Added by hand';
 // merge list contributions with the same name_key into one line
 function mergedLines() {
   const byKey = new Map();
@@ -408,6 +416,16 @@ function mergedLines() {
     const ids = []; for (const r of g.rows) if (r.recipe_id && !ids.includes(r.recipe_id)) ids.push(r.recipe_id);
     g.recipes = ids.map(recipeById).filter(Boolean);
     g.manual = g.rows.some(r => !r.recipe_id);
+    // one "use" per hand-added row or per time a meal was added (a meal's rows share a created_at)
+    const uses = new Map();
+    for (const r of g.rows) {
+      const k = r.recipe_id ? r.recipe_id + '|' + r.created_at : 'row|' + r.id;
+      if (!uses.has(k)) uses.set(k, { label: sourceLabel(r), rows: [] });
+      uses.get(k).rows.push(r);
+    }
+    g.uses = [...uses.values()].map(u => ({ label: u.label, qty: u.rows.map(rowQty).filter(Boolean).join(' + ') }));
+    // a total would hide any use that has no amount, so only give one when every use has an amount
+    g.total = g.rows.every(r => r.amount != null) ? g.qty : '';
   }
   return [...byKey.values()];
 }
@@ -428,13 +446,16 @@ function renderList() {
     .concat([[null, todo.filter(l => !CATEGORIES.includes(l.category))]]).filter(([, ls]) => ls.length);
   const lineHtml = l => {
     const multi = l.recipes.length > 1;
-    const from = [...l.recipes.map(r => esc(r.name)), ...(l.manual ? ['added by hand'] : [])].join(' · ');
+    const many = l.uses.length > 1;
+    const qty = many ? (l.total ? l.total + ' total' : '') : l.qty;
+    const under = many ? `<div class="uses">${l.uses.map(u => `<div>${esc(u.label)}: ${esc(u.qty || 'no amount')}</div>`).join('')}</div>`
+      : l.recipes.length ? `<div class="from">${esc(l.recipes[0].name)}</div>` : '';
     return `<div class="item ${l.checked ? 'done' : ''}" data-key="${esc(l.key)}" style="${tintStyle(l.recipes)}">
       ${multi ? `<span style="position:absolute;left:0;top:0;bottom:0;width:5px;background:var(--bar)"></span>` : ''}
       <span class="box">${l.checked ? '✓' : ''}</span>
-      <div class="txt"><div><span class="name">${esc(l.name)}</span>${l.qty ? ` <span class="qty">${esc(l.qty)}</span>` : ''}</div>
-        ${l.recipes.length ? `<div class="from">${from}</div>` : ''}</div>
-      <button class="iconbtn" data-more="${esc(l.key)}" aria-label="Options">⋯</button>
+      <div class="txt"><div><span class="name">${esc(l.name)}</span>${many ? ` <span class="times">×${l.uses.length}</span>` : ''}${qty ? ` <span class="qty">${esc(qty)}</span>` : ''}</div>
+        ${under}</div>
+      <button class="iconbtn" data-more="${esc(l.key)}" aria-label="Edit ${esc(l.name)}">⋯</button>
     </div>`;
   };
   $app.innerHTML = `
@@ -518,16 +539,61 @@ function openMealPicker() {
   el.querySelectorAll('[data-r]').forEach(b => b.onclick = async () => { b.disabled = true; await addRecipeToList(b.dataset.r); close(); });
   el.querySelector('[data-close]').onclick = close;
 }
+// "8", "1 1/2" or "8 oz" typed in the amount box; null when it isn't an amount
+function readQty(amount, unit) {
+  if (!amount.trim()) return { amount: null, unit: normUnit(unit) };
+  const p = parseLine(amount.trim() + ' x');
+  if (!p || p.amount == null || p.name !== 'X') return null;
+  return { amount: p.amount, unit: normUnit(unit) || p.unit };
+}
 function openLineMenu(key) {
   const line = mergedLines().find(l => l.key === key); if (!line) return;
-  const { el, close } = sheet(`<h2>${esc(line.name)}</h2>
-    <p class="small muted" style="margin:-6px 0 12px">${esc(line.qty || 'No amount')}${line.recipes.length ? ' · for ' + line.recipes.map(r => esc(r.name)).join(', ') : ''}</p>
-    <label class="small muted">Category (the app remembers this for next time)</label>
+  const draft = line.rows.map(r => ({ id: r.id, label: sourceLabel(r), amount: r.amount == null ? '' : fmtNum(Number(r.amount)), unit: r.unit || '', gone: false }));
+  const before = draft.map(d => ({ ...d }));
+  const { el, close } = sheet(`<h2>Edit item</h2>
+    <label class="small muted" for="lname">Name</label>
+    <input type="text" id="lname" style="margin:6px 0 14px" value="${esc(line.name)}" autocomplete="off">
+    <div class="small muted">Amounts</div>
+    <div id="uses">${draft.map((d, i) => `<div class="use" data-i="${i}"><span class="who">${esc(d.label)}</span>
+      <input type="text" data-f="amount" placeholder="Qty" aria-label="Amount, ${esc(d.label)}" value="${esc(d.amount)}" autocomplete="off">
+      <input type="text" data-f="unit" placeholder="Unit" aria-label="Unit, ${esc(d.label)}" value="${esc(d.unit)}" autocomplete="off" autocapitalize="none">
+      ${draft.length > 1 ? `<button class="iconbtn" data-x aria-label="Remove ${esc(d.label)}">✕</button>` : '<span></span>'}</div>`).join('')}</div>
+    ${line.recipes.length ? '<p class="small muted" style="margin:4px 0 0">This changes the list only, not the recipe.</p>' : ''}
+    <label class="small muted" for="cat" style="display:block;margin-top:14px">Category (the app remembers this for next time)</label>
     <select id="cat" style="margin:6px 0 14px">${CATEGORIES.map(c => `<option ${c === line.category ? 'selected' : ''}>${c}</option>`).join('')}</select>
-    <div class="row"><button class="btn danger grow" id="rm">Remove from list</button><button class="btn grow" id="ok">Done</button></div>`);
-  el.querySelector('#ok').onclick = async () => {
-    const cat = el.querySelector('#cat').value;
-    if (cat !== line.category) await setCategory(line.key, cat);
+    <div class="row"><button class="btn grow" id="ok">Save</button><button class="btn ghost" id="no">Cancel</button></div>
+    <button class="btn danger" id="rm" style="width:100%;margin-top:10px">Remove from list</button>`);
+  const nameIn = el.querySelector('#lname'), cat = el.querySelector('#cat');
+  let catTouched = false;
+  cat.onchange = () => { catTouched = true; };
+  const autoCat = () => { const k = nameKey(nameIn.value); return k === line.key ? line.category : state.fixes.get(k) || guessCategory(nameIn.value); };
+  nameIn.oninput = () => { if (!catTouched) cat.value = autoCat(); };
+  el.querySelectorAll('.use').forEach(row => {
+    const d = draft[+row.dataset.i];
+    row.querySelectorAll('[data-f]').forEach(inp => inp.oninput = () => { d[inp.dataset.f] = inp.value; });
+    const x = row.querySelector('[data-x]'); if (x) x.onclick = () => { d.gone = true; row.remove(); };
+  });
+  el.querySelector('#no').onclick = close;
+  el.querySelector('#ok').onclick = async e => {
+    const name = nameIn.value.trim(); if (!name) { toast('Give the item a name'); nameIn.focus(); return; }
+    const newKey = nameKey(name), jobs = [], gone = draft.filter(d => d.gone).map(d => d.id);
+    for (const [i, d] of draft.entries()) {
+      if (d.gone) continue;
+      const change = {};
+      if (d.amount !== before[i].amount || d.unit !== before[i].unit) {
+        const q = readQty(d.amount, d.unit);
+        if (!q) { toast(`"${d.amount}" isn't an amount. Try 2 or 1/2`); return; }
+        Object.assign(change, q);
+      }
+      if (name !== line.name) Object.assign(change, { name, name_key: newKey, category: cat.value });
+      if (Object.keys(change).length) jobs.push(() => sb.from('grocery_list_items').update(change).eq('id', d.id));
+    }
+    if (gone.length) jobs.push(() => sb.from('grocery_list_items').delete().in('id', gone));
+    e.target.disabled = true;
+    const results = await Promise.all(jobs.map(j => j()));
+    const bad = results.find(r => r.error);
+    if (bad && fail(bad.error, 'save the item')) { await loadAll(); e.target.disabled = false; return; }
+    if (cat.value !== autoCat()) await setCategory(newKey, cat.value); else await loadAll();
     close();
   };
   el.querySelector('#rm').onclick = async () => { el.closest('.scrim').remove(); await removeLine(key); };
